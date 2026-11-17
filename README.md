@@ -1,11 +1,14 @@
-# template-mcu-minimal-STM32G474VET6-XPulse
+# hust-sti-training-2019d
 
-面向 STM32CubeMX + PlatformIO + VS Code 的最小 STM32G474VET6 起步模板。
+从 `template-mcu-STM32G474VET6-XPulse` 最小模板派生的 STM32G474VET6 / X Pulse 工程，
+使用 STM32CubeMX + PlatformIO + VS Code。
 
 ## 本仓库用途
 
-本仓库是**软件四 / 软件五**（STM32G474 课程设计）的开发工作区，直接沿用上述最小模板的
-架构与工具链。当前只有文档和模块接口骨架：外设配置、信号处理算法、硬件驱动均未实现。
+本仓库是**软件四 / 软件五**（STM32G474 课程设计）的开发工作区，沿用上述最小模板的
+架构与工具链。软件四的 TIM6 触发、ADC1 双通道规则组、DMA1 搬运与直流 / 峰峰值 / 相位
+算法已实现；UART、LCD 外设尚未配置，AD9959 驱动与扫频编排仍是占位，主循环取帧后也还没接
+分析与输出。
 
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
