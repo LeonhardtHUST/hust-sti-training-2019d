@@ -1,8 +1,9 @@
 # 架构说明
 
 本文件描述**模块边界与依赖方向**，不记录引脚定义或算法细节。截至 2026-11-17：
-`acquisition`（TIM6 → ADC1 → DMA1）与 `signal_analysis`（直流偏置、峰峰值、相位）已实现，
-`key` 已实现但主循环尚未接入；`uart_stream`、`ui`、`dds`、`measurement` 仍是占位实现。
+`acquisition`（TIM6 → ADC1 → DMA1）、`signal_analysis`（直流偏置、峰峰值、相位）、
+`key`（去抖边沿）、`uart_stream`（USB CDC）、`ui`（ST7789）均已实现并接入主循环；
+`dds`、`measurement` 仍是占位实现，属于软件五。
 接口仍可调整，动已完成模块前先核对它的调用方。
 
 ## 模块边界
