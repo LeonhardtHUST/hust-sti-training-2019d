@@ -34,7 +34,7 @@ typedef struct {
 /** @brief 一帧数据的完整分析结果。 */
 typedef struct {
     sa_channel_result_t channel[ACQ_CHANNEL_COUNT]; /*!< channel[0] = CH1, channel[1] = CH2 */
-    float               phase_deg;                  /*!< CH1 相对 CH2 的相位差，单位度 */
+    float               phase_deg;                  /*!< 相位差大小（0–180°，不区分超前滞后），单位度 */
 } sa_result_t;
 
 /* ---- 接口 ---- */
@@ -64,10 +64,10 @@ float sa_dc_offset(const uint16_t *samples, uint32_t count);
  */
 float sa_vpp(const uint16_t *samples, uint32_t count);
 
-/** @brief 计算相位差。
+/** @brief 计算相位差大小（不区分超前、滞后）。
  *  @param frame 采样帧数据指针，count 必须等于 ACQ_SAMPLES_PER_CHANNEL
  *  @param result 分析结果指针，须已填好两通道的 dc_offset（只复用不重算）
- *  @return 相位差（度）；非法输入返回 SA_INVALID_RESULT
+ *  @return 相位差大小（度，0–180）；非法输入返回 SA_INVALID_RESULT
  */
 float sa_phase_difference(const acq_frame_t *frame, sa_result_t *result);
 

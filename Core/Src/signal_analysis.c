@@ -102,10 +102,11 @@ float sa_vpp(const uint16_t *samples, uint32_t count)
     return max - min;
 }
 
-/** @brief 计算相位差。
+/** @brief 计算相位差大小（不区分超前、滞后）。
  *  @param frame 采样帧数据指针，count 必须等于 ACQ_SAMPLES_PER_CHANNEL
  *  @param result 分析结果指针，须已填好两通道的 dc_offset（本函数只复用不重算）
- *  @return 相位差（度）；非法输入返回 SA_INVALID_RESULT
+ *  @return 相位差大小（度，0–180）；非法输入返回 SA_INVALID_RESULT
+ *  @note  作业要求输出「相位差大小」而不区分超前滞后，故对 atan2 结果取绝对值。
  */
 float sa_phase_difference(const acq_frame_t *frame, sa_result_t *result)
 {
@@ -120,6 +121,9 @@ float sa_phase_difference(const acq_frame_t *frame, sa_result_t *result)
      *     在整周期上恰好归零，I/Q 才只剩相位差信息；
      *   - 移相取四分之一周期（100 点 = 90 度）。
      * ch2 移相后最大下标 399 + 100 = 499 < ACQ_SAMPLES_PER_CHANNEL，不越界。
+     *
+     * atan2 原始值域是 (-180°, 180°]，带超前 / 滞后方向；作业只要求大小，
+     * 取绝对值后收敛到 [0°, 180°]，交换两路输入读数不变。
      */
     const uint32_t L = ACQ_SAMPLES_PER_PERIOD;
     const uint32_t h = SA_QUARTER_PERIOD_SHIFT;
@@ -132,5 +136,5 @@ float sa_phase_difference(const acq_frame_t *frame, sa_result_t *result)
         I += x1 * x2;
         Q += x1 * x2s;
     }
-    return atan2f(Q, I) / SIG_RAD_OVER_DEG;
+    return fabsf(atan2f(Q, I) / SIG_RAD_OVER_DEG);
 }

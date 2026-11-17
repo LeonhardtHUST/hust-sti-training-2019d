@@ -80,8 +80,6 @@ HAL_Init → SystemClock_Config → GPIO（CubeMX 生成）
 
 - 采样缓冲区是单缓冲 + 忙标志，还是双缓冲乒乓（当前是单缓冲，取帧时才拆通道）。
 - UART 输出采用阻塞发送、中断发送还是 DMA 发送。
-- `signal_analysis` 的相位口径：当前直接返回有符号 `atan2` 结果，与作业要求的
-  「不区分超前滞后的相位差大小」还没对齐。
 
 系统时钟不再是待定项：HSE 8 MHz + PLL → 170 MHz，以 `.ioc` 的 RCC 为准。
 
