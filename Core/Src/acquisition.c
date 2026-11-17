@@ -45,7 +45,9 @@ void acq_init(void)
 
 acq_status_t acq_start(void)
 {
-    if (s_state == ACQ_STATE_BUSY) {
+    /* 采集中，或上一帧已完成但还没被 acq_get_frame() 取走：都不允许重启，
+     * 否则 DMA 会覆盖尚未处理的数据（与 acquisition.h 的接口约定一致）。 */
+    if ((s_state == ACQ_STATE_BUSY) || (s_state == ACQ_STATE_DONE)) {
         return ACQ_BUSY;
     }
     if (s_state == ACQ_STATE_ERROR) {

@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "acquisition.h"
+#include "key.h"
 #include "signal_analysis.h"
 #include "ui.h"
 #include "uart_stream.h"
@@ -110,6 +111,7 @@ int main(void)
   acq_init();
   uart_stream_init();
   ui_init();
+  key_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -119,10 +121,11 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* KEY1（PB8/BOOT0）按下为高电平；三色灯共阳，写 RESET 才点亮。
-     * 引脚语义统一走 xpulse.h 的 XPULSE_* 宏，不依赖 CubeMX 生成的 LED_* / KEY1_* 宏。 */
-    if (HAL_GPIO_ReadPin(XPULSE_KEY_BOOT_GPIO_Port, XPULSE_KEY_BOOT_Pin) == GPIO_HIGH) {
-      acq_start();
+    /* KEY1（PB8/BOOT0）按下为高电平；去抖与边沿判定交给 key 模块，
+     * 一次按压只产生一个 KEY_EVENT_ACQUIRE，按住不会重复启动采集。
+     * 引脚语义统一走 xpulse.h 的 XPULSE_* 宏，不依赖 CubeMX 生成的 KEY1_* 宏。 */
+    if (key_poll() == KEY_EVENT_ACQUIRE) {
+      (void)acq_start();
     }
     if (acq_is_done()) {
       acq_frame_t frame;
