@@ -18,10 +18,12 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "acquisition.h"
+#include "uart_stream.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -96,9 +98,11 @@ int main(void)
   MX_DMA_Init();
   MX_TIM6_Init();
   MX_ADC1_Init();
+  MX_USB_Device_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start(&htim6);
   acq_init();
+  uart_stream_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -116,7 +120,9 @@ int main(void)
     if (acq_is_done()) {
       acq_frame_t frame;
       acq_get_frame(&frame);
-      /* TODO(软件四): 处理采集到的帧数据 */
+      /* 整帧走 USB CDC 发给上位机；上位机未连接或发送超时时返回 false，丢帧即可，
+       * 下一次按键采集不受影响。 */
+      (void)uart_stream_send_frame(&frame);
     }
   }
   /* USER CODE END 3 */
@@ -138,8 +144,9 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI48|RCC_OSCILLATORTYPE_HSE;
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+  RCC_OscInitStruct.HSI48State = RCC_HSI48_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLM = RCC_PLLM_DIV2;
