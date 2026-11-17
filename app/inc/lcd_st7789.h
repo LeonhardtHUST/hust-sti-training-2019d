@@ -1,0 +1,109 @@
+/**
+ * @file    lcd_st7789.h
+ * @brief   ST7789 320x240 显示屏驱动接口（移植自 XPulse 例程 BSP/LCD_ST7789）。
+ *
+ * @note    文件名不能叫 lcd.h：framework-stm32cubeg4 自带
+ *          Drivers/BSP/Components/Common/lcd.h，且它的 include 路径排在本工程前面，
+ *          同名的 lcd.h 会被它抢先包含（同样用 LCD_H 守卫），本驱动的类型全部不可见。
+ *
+ *          支持例程里的四种屏型；本工程用 LCD_2_00_INCH + LCD_ROTATE_90
+ *          （横屏 320x240）。字体只用 8 / 16 像素宽的 1608 与 3216：
+ *          例程的逐像素计数按 8 的整数倍推进，1206 / 2412 这类非 8 整数倍
+ *          宽度会跨行，本工程不选它们。
+ */
+
+#ifndef LCD_ST7789_H
+#define LCD_ST7789_H
+
+#include <stdint.h>
+
+#include "lcd_font.h"
+#include "lcd_port.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    LCD_0_96_INCH = 0,
+    LCD_1_14_INCH,
+    LCD_1_47_INCH,
+    LCD_2_00_INCH,
+} lcd_type;
+
+typedef enum {
+    LCD_ROTATE_0 = 0,
+    LCD_ROTATE_180,
+    LCD_ROTATE_90,
+    LCD_ROTATE_270
+} lcd_rotate;
+
+typedef struct {
+    const char *name;
+    lcd_type    type;
+    lcd_rotate  rotate;
+    uint16_t    width;
+    uint16_t    height;
+} lcd_hw;
+
+typedef struct {
+    lcd_io          *io;
+    lcd_hw          *hw;
+    lcd_font         font;
+    uint16_t        *line_buffer;
+    uint16_t        *frame_buffer;
+    uint32_t         timeout;
+} lcd;
+
+extern lcd_hw lcd_hw_0_96;
+extern lcd_hw lcd_hw_1_14;
+extern lcd_hw lcd_hw_1_47;
+extern lcd_hw lcd_hw_2_00;
+
+void lcd_init_dev(lcd *plcd, lcd_type type, lcd_rotate rotate);
+void lcd_init_hw(lcd *plcd);
+void lcd_clear(lcd *plcd, uint16_t color);
+
+void lcd_draw_point(lcd *plcd, uint16_t x, uint16_t y, uint16_t color);
+void lcd_show_char(lcd *plcd, uint16_t x, uint16_t y, uint16_t chr);
+void lcd_show_string(lcd *plcd, uint16_t x, uint16_t y, const char *p);
+void lcd_print(lcd *plcd, uint16_t x, uint16_t y, const char *fmt, ...);
+void lcd_draw_line(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
+void lcd_draw_rectangle(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
+void lcd_fill(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
+void lcd_set_font(lcd *plcd, font_type type, uint16_t front_color, uint16_t back_color);
+void lcd_show_picture(lcd *plcd, uint16_t x, uint16_t y, uint16_t width, uint16_t height, const uint8_t *pic);
+void lcd_set_address(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2);
+
+void lcd_write_reg_data(lcd_io *lcdio, int len, ...);
+#define NUMARGS(...) (sizeof((int[]){__VA_ARGS__}) / sizeof(int))
+#define lcd_config_reg(x, ...) lcd_write_reg_data(x, NUMARGS(__VA_ARGS__), __VA_ARGS__)
+
+/* 画笔颜色（RGB565） */
+#define WHITE       0xFFFF
+#define BLACK       0x0000
+#define BLUE        0x001F
+#define BRED        0xF81F
+#define GRED        0xFFE0
+#define GBLUE       0x07FF
+#define RED         0xF800
+#define MAGENTA     0xF81F
+#define GREEN       0x07E0
+#define CYAN        0x7FFF
+#define YELLOW      0xFFE0
+#define BROWN       0xBC40
+#define BRRED       0xFC07
+#define GRAY        0x8430
+#define DARKBLUE    0x01CF
+#define LIGHTBLUE   0x7D7C
+#define GRAYBLUE    0x5458
+#define LIGHTGREEN  0x841F
+#define LGRAY       0xC618
+#define LGRAYBLUE   0xA651
+#define LBBLUE      0x2B12
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* LCD_ST7789_H */
