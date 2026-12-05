@@ -7,13 +7,17 @@
     "clangd": "node scripts/clangd.mjs",
     "clangd:disable": "node scripts/clangd.mjs disable",
     "hooks:install": "vp hooks enable",
-    "hooks:uninstall": "vp hooks disable"
+    "hooks:uninstall": "vp hooks disable",
+    "host": "pnpm --dir host start",
+    "host:dev": "pnpm --dir host dev",
+    "host:test": "pnpm --dir host test",
+    "host:typecheck": "pnpm --dir host typecheck"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   }
 }

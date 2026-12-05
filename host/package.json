@@ -1,0 +1,24 @@
+{
+  "name": "hust-sti-2019d-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "2019D 简易电路特性测试仪上位机：共享协议核心、分析与本地静态服务器",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types src/server.ts",
+    "dev": "node --experimental-strip-types --watch src/server.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "uplot": "^1.6.32"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/w3c-web-serial": "^1.0.9",
+    "typescript": "^7.0.2"
+  }
+}
