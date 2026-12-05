@@ -6,13 +6,22 @@
 ## 本仓库用途
 
 本仓库是**软件四 / 软件五**（STM32G474 课程设计）的开发工作区，沿用上述最小模板的
-架构与工具链。软件四的采样链路、分析与输出已打通：TIM6 触发 ADC1 双通道规则组、DMA1
-搬运 1600 个半字、按键去抖单次触发、积化和差算相位、2.0 寸 ST7789 显示 mV 与 deg、
-USB CDC 向 VOFA+ 输出整帧数据。AD9959 驱动与扫频编排（软件五）仍是占位。
+架构与工具链。
+
+- 软件四：TIM6 触发 ADC1 双通道规则组、DMA1 搬运 1600 个半字、按键去抖单次触发、
+  积化和差算相位、2.0 寸 ST7789 显示 mV 与 deg、USB CDC 向 VOFA+ 输出整帧数据。
+- 软件五：AD9959 寄存器级驱动（总线抽象 + FTW/ASF/相位/通道选择）、非阻塞扫频状态机、
+  对数频点、增益与 -3 dB 截止频率、LCD 摘要和 USB CSV 输出已实现。AD9959 的具体
+  SPI / CS / RESET / IO_UPDATE 引脚与参考时钟尚未确认，板级绑定默认关闭，见
+  [硬件实测缺项](docs/HARDWARE-TESTS.md)。
+
+软件四的 VREF/前端系数标定、波形与精度验收，以及软件五的 AD9959 实机联调仍属于
+L5 硬件测试范围，未在本次代码工作中冒充完成。
 
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
 - [架构说明](docs/architecture.md)
+- [硬件实测缺项](docs/HARDWARE-TESTS.md)
 
 ## 目标平台
 
@@ -25,7 +34,7 @@ USB CDC 向 VOFA+ 输出整帧数据。AD9959 驱动与扫频编排（软件五�
 - STM32CubeMX
 - PlatformIO Core（`pio`）
 - VS Code + PlatformIO + Cortex-Debug 扩展
-- Node.js + 包管理器（[Vite+](https://viteplus.dev/) 的 `vp`、`npm`、`pnpm` 任一）—— 仅用于提交信息校验，不参与固件编译
+- Node.js ≥ 22.12 + 包管理器（[Vite+](https://viteplus.dev/) 的 `vp`、`npm`、`pnpm` 任一）—— 仅用于提交信息校验，不参与固件编译
 
 ## 编译
 
@@ -390,12 +399,14 @@ pio run -t compiledb
 规约地基见 [工程规约](AGENTS.md)（12 条硬约束、L0–L5 验证关卡、与 commitlint 的分工），
 复制模板后必查项见 [占位符清单](docs/PLACEHOLDERS.md)，工具实测结论见
 [CubeMX 工具实测](docs/TOOLING-cubemx.md)，调试配置见
-[Cortex-Debug 调试示例](docs/DEBUG-CORTEX.md)，模块边界见 [架构说明](docs/architecture.md)。
+[Cortex-Debug 调试示例](docs/DEBUG-CORTEX.md)，模块边界见 [架构说明](docs/architecture.md)，
+尚未完成的 L5 实板项见 [硬件实测缺项](docs/HARDWARE-TESTS.md)。
 
-- **版本锁定**：`ststm32@20.0.0`、`framework-stm32cubeg4@1.6.3`、
+- **版本锁定**：PlatformIO Core 6.2.0、`ststm32@20.1.0`、`framework-stm32cubeg4@1.6.3`、
   `toolchain-gccarmnoneeabi@1.70201.0`、`tool-ldscripts-ststm32@0.3.0`、
   `tool-openocd@3.1200.7`。CubeG4 1.6.3 与本机 CubeMX 的 FW_G4 V1.6.3 同版本；
-  升级须同步验证「生成代码 + 构建」，不要单独升 HAL。
+  升级须同步验证「生成代码 + 构建」，不要单独升 HAL。ststm32 20.1.0 只接受
+  toolchain `<1.80000.0`，所以最新的 1.140201.0 不能直接替换 1.70201.0。
 - **编译选项**：工程源码用 C11 + `-Wall -Wextra -Werror`（`build_src_flags`），
   严格选项不施加于 HAL/CMSIS；`-Werror` 一旦开启，新增告警会直接让构建失败。
 - **链接期可见性**（`build_flags`）：`-fdata-sections` / `-ffunction-sections`

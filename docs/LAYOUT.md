@@ -96,3 +96,15 @@ G474 是 Cortex-M4F（单精度 FPv4-SP）。`build_flags` 里的
 **验证等级：L3**（三次 `pio run -t clean && pio run` 全量构建，均 SUCCESS、
 `-Werror` 下零告警）。**未做 L5 实板**：本批改动未改变运行时逻辑，但采集帧、
 DMA 波形与浮点运行结果仍需在板上确认，不能引用模板仓库的实板结论。
+
+### 6.1 软件五代码完成（2026-12-05）
+
+| 阶段 | `--print-memory-usage` | PlatformIO size |
+| --- | --- | --- |
+| 软件五驱动 / 扫频 / UI / 测试 | RAM 18376 B / FLASH 52748 B | RAM 16836 B / Flash 52248 B |
+
+新增体积主要来自 `sweep_math`、`measurement` 的 61 点结果数组与扫频表、DDS 驱动和
+USB CSV 格式化。**验证等级：L2 + L3 + L4**：`./tests/host/run.sh` 全部通过；
+`pio run` SUCCESS；CubeMX 无头重生成无 `Cannot map`，`MX_ADC1_Init` / `MX_TIM6_Init` /
+`MX_SPI2_Init` / `MX_USB_Device_Init` 齐全，USER CODE 块保留。**未做 L5 实板**，
+缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。

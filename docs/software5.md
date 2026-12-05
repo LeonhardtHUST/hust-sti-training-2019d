@@ -1,7 +1,14 @@
 # 软件五 —— 基于 AD9959 的简易电路特性测试
 
-> 状态：**仅文档与接口骨架**。DDS 通信、扫频算法、测量编排、绘图均未实现。
-> 涉及具体外设的条目一律标记 `TBD`，由作者手工配置后填写。
+> 状态：**代码路径已实现，AD9959 板级绑定与实机验收待硬件确认**（2026-12-05）。
+> `dds` 已实现寄存器级编码（总线抽象、FR1/PLL、CSR 通道、FTW、CPOW、ACR/ASF、
+> IO_UPDATE）；`measurement` 已实现非阻塞扫频状态机、对数频点、增益与 -3 dB 截止
+> 频率；`ui` 有扫频进度/摘要页，`uart_stream` 有 CSV 输出。
+>
+> 仍未完成的是**具体硬件参数**：AD9959 的 SPI / CS / RESET / IO_UPDATE 引脚、
+> 参考时钟、通道到被测电路的映射。默认构建不定义 `XPULSE_DDS_ENABLED`，
+> `dds_board_init()` 返回未就绪，不会猜引脚。完整硬件缺项见
+> [硬件实测缺项](HARDWARE-TESTS.md)。
 
 ## 1. 对软件四的依赖
 
@@ -36,11 +43,18 @@
 | 通道选择与使能 | 稳定等待时间策略 |
 | 幅度/相位标度写入 | 结果存储与曲线拟合 |
 
-接口形态（见 `Core/Inc/dds.h`）：`dds_init()` / `dds_set_frequency()` / `dds_set_amplitude()` /
-`dds_is_ready()`。所有函数当前均为占位实现，返回"未就绪 / 失败"。
+接口形态（见 `Core/Inc/dds.h`）：
 
-待定项：SPI 实例与引脚、`CS` / `SCLK` / `SDIO0..3` / `IO_UPDATE` / `RESET` 的 GPIO 分配、
-参考时钟来源（板载晶振 or 外部）、通道到"被测电路输入端"的对应关系 —— 全部 `TBD`。
+- `dds_init(const dds_bus_t *bus, const dds_config_t *config)`：复位、写 FR1/PLL、
+  使能通道、幅度置满量程；`dds_bus_t` 由板级层注入，`dds.c` 不直接依赖 HAL。
+- `dds_set_frequency()`：`FTW = round(f × 2^32 / f_sysclk)`，写 CFTW0 后发 IO_UPDATE。
+- `dds_set_amplitude()`：10 位 ASF，写 ACR 并启用 amplitude multiplier。
+- `dds_set_phase()`：14 位 POW，写 CPOW0。
+- `dds_set_channel_mask()` / `dds_is_ready()` / `dds_sysclk_hz()`。
+
+板级绑定在 `app/src/dds_board.c`。待定项：SPI 实例与引脚、`CS` / `SCLK` /
+`SDIO0..3` / `IO_UPDATE` / `RESET` 的 GPIO 分配、参考时钟来源（板载晶振 or 外部）、
+通道到"被测电路输入端"的对应关系 —— 全部 `TBD`。这些未确认前默认不编译 HAL 分支。
 
 ## 4. 测量状态机概念
 
@@ -57,13 +71,17 @@ IDLE ──(按键/命令)──► SET_FREQ ──► SETTLE ──► ACQUIRE 
 ```
 
 - `SET_FREQ`：调 `dds_set_frequency()`，无阻塞返回。
-- `SETTLE`：等待 DDS 输出与被测电路建立（延时或计数，`TBD`）。
-- `ACQUIRE`：调 `acq_start()`，轮询 `acq_is_done()`，**不阻塞等待**。
-- `ANALYZE`：从帧中提取该频点的输入/输出幅度。
-- `STORE`：写入结果数组；容量上限 `MEASUREMENT_MAX_POINTS`。
-- 任意状态可被 `ABORT` 打断回到 `IDLE`；错误统一进 `ERROR` 并保留已完成的数据点。
+- `SETTLE`：等待 `MEASUREMENT_SETTLE_MS`（默认 10 ms），到时调 `acq_start()`。
+- `ACQUIRE`：轮询 `acq_is_done()`，**不阻塞等待**；超时进入 `ERROR`。
+- `ANALYZE` / `STORE`：当前实现合并在取帧后的同一步：`sa_channels_analyse()` 取
+  CH1=输入、CH2=输出，算增益后写入结果数组。
+- `REPORT`：全部频点完成后计算中频增益与 -3 dB 截止频率，等待主循环显示/上传，
+  再调 `measurement_ack()` 回到 `IDLE`。
+- 任意状态可被 `measurement_abort()` 打断回到 `IDLE`；错误统一进 `ERROR` 并保留已完成
+  的数据点。
 
 状态机全部在主循环里跑，中断里只置标志位，避免在 ISR 中调用 DDS / UART。
+单次采集与扫频共用 KEY1：短按单次采集，长按 1 s 启动/中止扫频。
 
 ## 5. 对数扫频概念
 
@@ -111,25 +129,27 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
 
 `dds`：
 
-- [ ] 确认 AD9959 供电、参考时钟、SPI 引脚（`TBD`）
-- [ ] 实现寄存器写时序（含 `IO_UPDATE` 脉冲）
-- [ ] 实现 FTW 换算：`FTW = round(f_out × 2^32 / f_sysclk)`
-- [ ] 实现通道使能与幅度标度（ASF）
-- [ ] 上电自检：回读或写-读校验（`TBD`）
+- [ ] 确认 AD9959 供电、参考时钟、SPI 引脚（`TBD`，硬件确认前默认不启用板级绑定）
+- [x] 实现寄存器写时序（含 `IO_UPDATE` 脉冲）
+- [x] 实现 FTW 换算：`FTW = round(f_out × 2^32 / f_sysclk)`
+- [x] 实现通道使能与幅度标度（ASF）
+- [ ] 上电自检：回读或写-读校验（`TBD`，当前只写不读）
 
 `measurement`：
 
-- [ ] 结果数组与容量检查
-- [ ] 对数频点生成
-- [ ] 状态机迁移与超时保护（单频点采集超时 → `ERROR`）
-- [ ] 与 `key` 的事件对接（启动 / 中止）
+- [x] 结果数组与容量检查
+- [x] 对数频点生成
+- [x] 状态机迁移与超时保护（单频点采集超时 → `ERROR`）
+- [x] 与 `key` 的事件对接（短按单次采集 / 长按启动或中止扫频）
 
 集成与呈现：
 
-- [ ] 被测电路输入/输出到 ADC 通道的映射与前端调理（`TBD`）
-- [ ] 增益标定（含前端衰减系数）
-- [ ] LCD 显示扫频进度与结果，或 UART 上传给上位机绘图（`TBD`）
-- [ ] 截止频率等派生量计算
+- [ ] 被测电路输入/输出到 ADC 通道的映射与前端调理（`TBD`，硬件）
+- [ ] 增益标定（含前端衰减系数，硬件）
+- [x] LCD 显示扫频进度与结果，CSV 经 USB CDC 上传
+- [x] 截止频率等派生量计算
+- [x] 输入/输出电阻纯计算公式（`sweep_math.c`）
+- [ ] 输入/输出电阻的串联/负载电阻切换电路与控制脚（`TBD`，硬件）
 
 ## 8. 三类工作的分界
 
@@ -141,6 +161,9 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
   常见项包括：输入电阻、输出电阻、增益、幅频特性曲线与上限截止频率）。
 - 幅频特性采用对数频率轴扫频获得。
 - 结果在 LCD 上显示（或按题目要求的方式呈现）。
+
+当前代码已覆盖：DDS 激励写入、按键触发、双通道采集、对数扫频、增益/截止频率、
+LCD 进度与摘要、CSV 上传。输入/输出电阻目前只有计算公式，切换电路与标定待硬件。
 
 ### 8.2 课程 / 参考设计思路（非强制，可替换）
 

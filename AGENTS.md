@@ -93,16 +93,19 @@ feat: 加了很多功能还顺手格式化全仓库     # 不原子
    下的参考例程 `.c` 一起拉进编译。
 6. **不要改 `Core/Inc/stm32g4xx_hal_conf.h` 里的用户逻辑**。该文件由 CubeMX 覆盖生成；
    缺哪个 `HAL_XXX_MODULE_ENABLED` 就在 `.ioc` 里加对应外设再重新生成。
-7. **版本锁定不要单独动**。`ststm32@20.0.0` / `framework-stm32cubeg4@1.6.3` /
+7. **版本锁定不要单独动**。`ststm32@20.1.0` / `framework-stm32cubeg4@1.6.3` /
    `toolchain-gccarmnoneeabi@1.70201.0` / `tool-ldscripts-ststm32@0.3.0` /
    `tool-openocd@3.1200.7` 与 CubeMX 组成验证组合，升级须重新验证「生成 + 构建」。
+   `ststm32@20.1.0` 的 toolchain 依赖范围是 `>=1.60301.0,<1.80000.0`，
+   因此不能把 toolchain 单独升到最新的 1.140201.0。
    CubeMX 实际版本以 exe 属性 / 运行日志为准，`.ioc` 的版本戳可能是历史值。
 8. **业务逻辑与 HAL 解耦**。可在主机上跑的核心算法（如 `signal_analysis`）不要直接
    依赖 HAL 头文件，方便用主机 GCC 做 L2 回归。**既有的 8 个业务模块仍在
    `Core/Src/*.c`**，按 `docs/architecture.md` 的模块边界拆分；**新写的业务代码放
    `app/`**（见 [目录结构](docs/LAYOUT.md)），它在 `src_dir` 内，无条件参与编译并
    继承 `-Werror`。不把业务代码放 `lib/`（未被 `#include` 的库不编译、且库源码
-   不继承严格告警）；`Core/` 下仍只在 USER CODE 块内写用户代码。
+   不继承严格告警）；`Core/` 下仍只在 USER CODE 块内写用户代码。当前 `app/` 内是
+   LCD 驱动，以及软件五的纯计算 `sweep_math` 与默认关闭的 `dds_board`。
 9. **行尾统一 LF**（`.gitattributes` 的 `* text=auto eol=lf`，`.editorconfig` 一致，
    `c/h/ioc/ini/json/md` 用 2 空格缩进）。CubeMX 仍可能把生成文件写成 CRLF；
    `text` 属性在 `add` / `status` / `diff` 时归一化，不要为 CubeMX 目录恢复 `eol=crlf`。

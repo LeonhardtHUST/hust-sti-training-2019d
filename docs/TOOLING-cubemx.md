@@ -19,7 +19,7 @@
 | 自带 JRE | `C:/ST/STM32CubeMX/jre/bin/java.exe` |
 | G4 固件包 | `<用户目录>/STM32Cube/Repository/STM32Cube_FW_G4_V1.6.3` |
 | 器件数据库 | `C:/ST/STM32CubeMX/db/mcu/STM32G474V(B-C-E)Tx.xml` 等，**信号名以此为准** |
-| PlatformIO | Core 6.2.0；`ststm32@20.0.0`；`framework-stm32cubeg4@1.6.3`（与 FW_G4 同版本） |
+| PlatformIO | Core 6.2.0；`ststm32@20.1.0`；`framework-stm32cubeg4@1.6.3`（与 FW_G4 同版本） |
 | 主机 GCC | MinGW gcc 15.2.0（仅用于 L2 主机回归） |
 
 > 判断 CubeMX 版本**看 exe 属性或运行日志**，不要相信 `.ioc` 里的版本戳：
@@ -102,9 +102,10 @@ JVM 启动与 CMSIS 拷贝上，本机约 **1 分钟量级**，超时阈值不�
 ### 3.4 `AskForMigrate` 会被写回 `true`
 
 上游模板把 `ProjectManager.AskForMigrate` 提交为 `false`，CubeMX 每次生成 / 保存都会改回
-`true`。**本仓当前 `.ioc` 里的实际值是 `true`（2026-11-17 核对），不是 `false`**；无头生成
-前先手工改成 `false`，生成后再核对一次。无头模式如果卡在 `Begin LoadConfig()` 后不再输出，
-先把它改成 `false` 再跑（这是模态迁移框在等人点）。详见 [占位符](PLACEHOLDERS.md) D7。
+`true`。**本仓 `.ioc` 当前为 `false`（2026-12-05 还原），但 L4 生成时又被写回 `true`**；
+无头生成前先手工改成 `false`，生成后再核对一次。无头模式如果卡在 `Begin LoadConfig()`
+后不再输出，先把它改成 `false` 再跑（这是模态迁移框在等人点）。详见
+[占位符](PLACEHOLDERS.md) D7。
 
 ### 3.5 `syscalls.c` / `sysmem.c` **可能**被写成叠加路径
 

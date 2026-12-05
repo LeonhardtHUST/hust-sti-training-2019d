@@ -1,10 +1,12 @@
 # 软件四 —— 双通道正弦信号参数测量
 
-> 状态：**主线功能已打通，待标定与实板验收**（2026-11-17）。采样链路
+> 状态：**主线功能已打通，待标定与实板验收**（2026-12-05）。采样链路
 > （TIM6 → ADC1 双通道 → DMA1）、分析、按键、LCD 显示、USB CDC 输出均已实现并在
 > 板上跑通：烧录后 LCD 显示标题与静态界面，横向 320×240 比例正常。
-> 尚未验证：数值读数精度（`VREF+` 未标定）、VOFA+ 波形、相位实测误差。
+> 2026-12-05 补了非阻塞心跳、ADC 错误恢复和可标定的 VREF/前端系数宏；
+> 尚未验证的仍是 L5 项：数值读数精度（`VREF+` 未标定）、VOFA+ 波形、相位实测误差。
 > 输入悬空时 Vpp 会读到 80–800 mV 的噪声，属高阻节点拾噪，不是零点漂移。
+> 完整硬件缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。
 
 ## 1. 作业要求
 
@@ -117,15 +119,24 @@ DMA 传输完成 (1600 个结果) ──► 采集完成标志
 - [x] `uart_stream`：VOFA+ FireWater 文本，每点一行 `ch1,ch2`，800 行覆盖两通道各 800 点；512 B 分块 + 超时，不阻塞采集
 - [x] `ui`：ST7789 驱动适配，显示标题与 5 项结果，V 转 mV 只在显示层做
 - [x] `key`：10 ms 扫描、连续 3 次一致才翻转、按下沿上报一次，已接入主循环
-- [x] `main.c`：初始化与主循环编排（取帧 → 分析 → 显示 → 串口）；红灯心跳回调仍未开 TIM 中断
+- [x] `main.c`：初始化与主循环编排（取帧 → 分析 → 显示 → 串口）；红灯心跳改为
+      主循环 `HAL_GetTick()` 每 500 ms 翻转，TIM6 只作 ADC 触发源、不使能更新中断
 
 ### 5.1 主机回归（L2）
 
 `signal_analysis` 不依赖 HAL，可以直接用主机 GCC 跑合成正弦对照，不需要开发板：
 
 ```bash
+./tests/host/run.sh
+```
+
+脚本会编译并运行 `test_signal_analysis`、`test_dds`、`test_sweep_math` 和
+`test_measurement_state`；也可以单独编译软件四这一项：
+
+```bash
 gcc -std=c11 -Wall -Wextra -Werror -I Core/Inc \
-    tests/host/test_signal_analysis.c Core/Src/signal_analysis.c -lm -o sa_test
+    tests/host/test_signal_analysis.c Core/Src/signal_analysis.c \
+    Core/Src/signal_math.c -lm -o sa_test
 ./sa_test
 ```
 
@@ -146,10 +157,12 @@ gcc -std=c11 -Wall -Wextra -Werror -I Core/Inc \
 | UART / 串口 | USB CDC 虚拟串口（PA11/PA12） | 已配置；不经外部 USB-TTL |
 | LCD 型号、总线（SPI/I2C/并口）、引脚 | 2.0 寸 ST7789 320×240，SPI2（PB13/PB15）+ PA5/PA6/PA7/PB14 | 已配置 |
 | KEY 引脚与有效电平 | PB8，内部下拉，高电平有效 | 已配置 |
-| `VREF+` 与前端换算系数 | 待标定 | 代码暂按 3.0 V / 4096；若实测 VDDA 为 3.3 V，读数会偏低约 9% |
+| `VREF+` 与前端换算系数 | 待标定 | 代码通过 `SA_ADC_VREF_V` / `SA_FRONTEND_INPUT_SCALE` 覆盖，默认 3.0 V / 4096；若实测 VDDA 为 3.3 V，读数会偏低约 9% |
 | 系统时钟 | HSE 8 MHz + PLL → 170 MHz | 已配置 |
 
 ## 7. 验收清单
+
+> 以下全部属于 L5 实板/仪器验收；本轮代码工作只做到 L2/L3/L4，未勾选不代表代码未实现。
 
 - [ ] 按键按下后 2 ms 内完成一次 1600 点采集，且可重复触发不丢帧
 - [ ] VOFA+ 中两路波形为完整 2 个周期，每周期 400 点，波形无缺口、无错位
@@ -160,10 +173,20 @@ gcc -std=c11 -Wall -Wextra -Werror -I Core/Inc \
 - [ ] 采集期间 LED 心跳不停顿（说明未阻塞主循环）
 - [ ] 连续触发 100 次无死机、无缓冲区越界
 
-### 7.1 实板进展（2026-11-17）
+### 7.1 实板进展
+
+**2026-11-17 已确认**
 
 - 已烧录：LCD 初始化成功，横向 320×240 比例正常，标题与状态行可读。
 - 已确认：`.ioc` 与板级 `F_CPU` 均为 170 MHz，构建前时钟检查通过。
-- 待验证：一次完整采集后的 5 项读数、VOFA+ 两路波形、相位实测误差、长按是否只触发一次。
 - 已知现象：输入悬空时 Vpp 读到 80–800 mV 抖动，属高阻节点拾噪；接上低阻信号源后应消失。
 - 已知偏差：换算系数仍为 3.0 V / 4096，若 VDDA 实为 3.3 V，所有 mV 读数偏低约 9%。
+
+**2026-12-05 代码侧收尾**
+
+- 心跳改为主循环节流，ADC 校准/转换错误可恢复，VREF 与前端系数可用构建宏覆盖。
+- L2：`./tests/host/run.sh` 全部通过；L3：`pio run` SUCCESS；L4：CubeMX 重生成
+  无 `Cannot map`，`MX_ADC1_Init` / `MX_TIM6_Init` / `MX_SPI2_Init` / `MX_USB_Device_Init`
+  齐全，USER CODE 块保留。
+- 仍待 L5：5 项读数、VOFA+ 波形、相位误差、连续触发、长按/短按、心跳不阻塞。
+  逐项步骤见 [硬件实测缺项](HARDWARE-TESTS.md)。

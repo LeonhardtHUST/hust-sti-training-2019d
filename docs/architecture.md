@@ -1,9 +1,12 @@
 # 架构说明
 
-本文件描述**模块边界与依赖方向**，不记录引脚定义或算法细节。截至 2026-11-17：
+本文件描述**模块边界与依赖方向**，不记录引脚定义或算法细节。截至 2026-12-05：
 `acquisition`（TIM6 → ADC1 → DMA1）、`signal_analysis`（直流偏置、峰峰值、相位）、
-`key`（去抖边沿）、`uart_stream`（USB CDC）、`ui`（ST7789）均已实现并接入主循环；
-`dds`、`measurement` 仍是占位实现，属于软件五。
+`key`（短按/长按去抖）、`uart_stream`（USB CDC，含扫频 CSV）、`ui`（ST7789，
+含扫频页）均已实现并接入主循环。
+软件五的 `dds`（AD9959 寄存器编码）、`dds_board`（板级绑定，默认关闭）、
+`sweep_math`（对数频点/增益/截止频率/电阻公式）和 `measurement`（非阻塞扫频状态机）
+也已实现；AD9959 具体引脚未确认，属于硬件缺项。
 接口仍可调整，动已完成模块前先核对它的调用方。
 
 ## 模块边界
@@ -25,19 +28,32 @@ key
   用户输入：扫描、去抖、产出事件，不直接调用业务模块
 
 dds
-  Software V 的 AD9959 接口：只负责写频率/相位/幅度，不含测量策略
+  Software V 的 AD9959 寄存器接口：只负责写频率/相位/幅度，不含测量策略；
+  串行时序由注入的 dds_bus_t 提供，本身不依赖 HAL
+
+dds_board
+  AD9959 的 HAL 板级绑定：SPI、CS、RESET、IO_UPDATE 与时钟参数；
+  引脚未确认时默认关闭，只返回未就绪
+
+sweep_math
+  Software V 的纯计算：对数频点、增益 dB、-3 dB 截止频率、输入/输出电阻；
+  不依赖 HAL，可在主机上做 L2
 
 measurement
-  Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis
+  Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis，
+  并用 sweep_math 生成频点与派生量
 ```
 
 ## 依赖方向
 
 ```text
-main ──► key, acquisition, signal_analysis, ui, uart_stream
-measurement ──► dds, acquisition, signal_analysis
+main ──► key, acquisition, signal_analysis, ui, uart_stream, measurement, dds_board
+measurement ──► dds, acquisition, signal_analysis, sweep_math
+dds_board ──► dds, xpulse.h（HAL 只出现在这一层）
 ui ──► signal_analysis（仅依赖结果结构体）
+uart_stream ──► measurement（仅依赖结果结构体，用于 CSV）
 signal_analysis ──► acquisition（仅依赖采样帧视图）
+sweep_math ──► 无
 ```
 
 规则：
@@ -68,19 +84,22 @@ signal_analysis ──► acquisition（仅依赖采样帧视图）
 
 ```text
 HAL_Init → SystemClock_Config → GPIO（CubeMX 生成）
-        → key_init → acquisition_init → uart_stream_init → ui_init
-        → [Software V] dds_init → measurement_init
+        → acq_init → uart_stream_init → ui_init → key_init
+        → measurement_init → dds_board_init（未启用时返回 false）
 主循环：
-        轮询 key 事件 → 分发（单次采集 / 扫频）
+        轮询 key 事件（短按单次采集 / 长按启动或中止扫频）
         → measurement_poll()（Software V）
-        → UI 刷新节流
-        → 板载红灯（PC2）心跳
+        → 扫频进度/结果 UI 刷新
+        → 板载红灯（PC2）500 ms 心跳
 ```
 
 ## 尚未确定（`TBD`）
 
 - 采样缓冲区是单缓冲 + 忙标志，还是双缓冲乒乓（当前是单缓冲，取帧时才拆通道）。
-- UART 输出采用阻塞发送、中断发送还是 DMA 发送。
+- UART 输出采用阻塞发送、中断发送还是 DMA 发送（当前是 USB CDC 分块发送）。
+- AD9959 的 SPI/CS/RESET/IO_UPDATE 引脚、参考时钟与通道映射；
+  确认前 `dds_board` 默认关闭，`measurement_start()` 返回 DDS 未就绪。
+- 输入/输出电阻测量的串联/负载电阻切换方式与控制脚。
 
 系统时钟不再是待定项：HSE 8 MHz + PLL → 170 MHz，以 `.ioc` 的 RCC 为准。
 
