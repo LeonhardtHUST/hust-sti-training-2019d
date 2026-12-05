@@ -35,6 +35,22 @@ void ui_show_result(const sa_result_t *result);
  */
 void ui_show_text(const char *text);
 
+/**
+ * @brief 显示扫频进度与当前频点。
+ * @param[in] done    已完成点数
+ * @param[in] total   总点数
+ * @param[in] freq_hz 当前频点
+ */
+void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz);
+
+/**
+ * @brief 显示扫频摘要。
+ * @param[in] mid_gain_db 中频增益（dB）
+ * @param[in] cutoff_hz   -3 dB 截止频率；<= 0 表示未找到
+ * @param[in] count       有效频点数
+ */
+void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count);
+
 #ifdef __cplusplus
 }
 #endif

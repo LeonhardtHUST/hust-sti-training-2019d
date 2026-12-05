@@ -16,6 +16,7 @@
  * 每行都整行重画且格式定宽，旧值不会残留。
  */
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -99,7 +100,7 @@ void ui_init(void)
     lcd_print(&s_lcd, UI_VALUE_X, 48U, "SIGNAL ANALYSER");
 
     lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "KEY1: CAPTURE");
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "KEY1: SHORT/LONG");
 
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
     s_ready = true;
@@ -129,4 +130,59 @@ void ui_show_text(const char *text)
     lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
     /* %-20s 定宽，短文本会补空格盖掉上一行残留。 */
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", text);
+}
+
+void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
+{
+    if (!s_ready) {
+        return;
+    }
+
+    const uint32_t percent = (total == 0U) ? 0U : ((done * 100U) / total);
+    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0,
+              "SWEEP  %3lu%%", (unsigned long)percent);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
+              "FREQ   %6lu Hz", (unsigned long)freq_hz);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+              "POINTS %3lu/%3lu", (unsigned long)done, (unsigned long)total);
+
+    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", "SWEEPING...");
+}
+
+void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
+{
+    if (!s_ready) {
+        return;
+    }
+
+    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "SWEEP DONE");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
+              "POINTS: %lu", (unsigned long)count);
+
+    if (isfinite(mid_gain_db)) {
+        const bool negative = mid_gain_db < 0.0f;
+        const uint32_t gain10 = (uint32_t)lroundf(fabsf(mid_gain_db) * 10.0f);
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+                  "MID GAIN: %s%lu.%lu dB",
+                  negative ? "-" : "",
+                  (unsigned long)(gain10 / 10U),
+                  (unsigned long)(gain10 % 10U));
+    } else {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+                  "MID GAIN: ----");
+    }
+
+    if (isfinite(cutoff_hz) && (cutoff_hz > 0.0f)) {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
+                  "FC: %lu Hz", (unsigned long)lroundf(cutoff_hz));
+    } else {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
+                  "FC: ----");
+    }
+
+    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", "SWEEP DONE");
 }

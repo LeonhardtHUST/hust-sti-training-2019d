@@ -23,6 +23,7 @@
  *     需要降采样或改 justfloat 二进制。
  */
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -165,6 +166,63 @@ static size_t put_u16_dec(char *buf, uint16_t value)
     return count;
 }
 
+/**
+ * @brief 把无符号 32 位整数写成十进制字符串（不依赖 printf）。
+ * @return 写出的字符数
+ */
+static size_t put_u32_dec(char *buf, uint32_t value)
+{
+    char digits[10];
+    size_t count = 0U;
+
+    do {
+        digits[count] = (char)('0' + (value % 10U));
+        count++;
+        value /= 10U;
+    } while (value != 0U);
+
+    for (size_t i = 0U; i < count; i++) {
+        buf[i] = digits[count - 1U - i];
+    }
+    return count;
+}
+
+/**
+ * @brief 把浮点数写成带固定小数位的十进制字符串。
+ * @param scale    10 / 100 / 1000
+ * @param decimals 小数位数
+ * @return 写出的字符数
+ */
+static size_t put_signed_scaled(char *buf, float value, uint32_t scale,
+                                uint32_t decimals)
+{
+    int32_t scaled = (int32_t)lroundf(value * (float)scale);
+    size_t n = 0U;
+
+    if (scaled < 0) {
+        buf[n] = '-';
+        n++;
+        scaled = -scaled;
+    }
+
+    const uint32_t integer = (uint32_t)scaled / scale;
+    const uint32_t fraction = (uint32_t)scaled % scale;
+    n += put_u32_dec(&buf[n], integer);
+
+    if (decimals > 0U) {
+        buf[n] = '.';
+        n++;
+        uint32_t divisor = scale / 10U;
+        for (uint32_t i = 0U; (i < decimals) && (divisor > 0U); i++) {
+            buf[n] = (char)('0' + ((fraction / divisor) % 10U));
+            n++;
+            divisor /= 10U;
+        }
+    }
+
+    return n;
+}
+
 void uart_stream_init(void)
 {
     s_tx_len = 0U;
@@ -196,6 +254,57 @@ bool uart_stream_send_frame(const acq_frame_t *frame)
         line[n] = ',';
         n++;
         n += put_u16_dec(&line[n], frame->ch2[i]);
+        line[n] = '\n';
+        n++;
+
+        if (!stream_write(line, n)) {
+            s_tx_len = 0U;
+            return false;
+        }
+    }
+
+    return stream_flush();
+}
+
+bool uart_stream_send_sweep_csv(const measurement_point_t *points, uint32_t count)
+{
+    if ((points == NULL) || (count == 0U) || !s_initialized || !stream_usb_ready()) {
+        return false;
+    }
+    if (!stream_wait_idle()) {
+        return false;
+    }
+
+    const char header[] = "freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg\n";
+    if (!stream_write(header, sizeof(header) - 1U)) {
+        s_tx_len = 0U;
+        return false;
+    }
+
+    for (uint32_t i = 0U; i < count; i++) {
+        const measurement_point_t *point = &points[i];
+        char line[80];
+        size_t n = 0U;
+
+        if (!isfinite(point->input_vpp) || !isfinite(point->output_vpp) ||
+            !isfinite(point->gain_db) || !isfinite(point->phase_deg)) {
+            s_tx_len = 0U;
+            return false;
+        }
+
+        n += put_u32_dec(&line[n], point->freq_hz);
+        line[n] = ',';
+        n++;
+        n += put_u32_dec(&line[n], (uint32_t)lroundf(point->input_vpp * 1000.0f));
+        line[n] = ',';
+        n++;
+        n += put_u32_dec(&line[n], (uint32_t)lroundf(point->output_vpp * 1000.0f));
+        line[n] = ',';
+        n++;
+        n += put_signed_scaled(&line[n], point->gain_db, 100U, 2U);
+        line[n] = ',';
+        n++;
+        n += put_signed_scaled(&line[n], point->phase_deg, 10U, 1U);
         line[n] = '\n';
         n++;
 

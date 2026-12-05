@@ -13,6 +13,7 @@
 #include <stdbool.h>
 
 #include "acquisition.h"
+#include "measurement.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,6 +42,19 @@ bool uart_stream_send_frame(const acq_frame_t *frame);
  * @note  USB 未连接或发送超时时静默丢弃，不阻塞主循环。
  */
 void uart_stream_send_text(const char *text);
+
+/**
+ * @brief 输出一次扫频结果 CSV。
+ *
+ * 格式：
+ *   freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
+ * 每点一行，末尾不额外发送空行。浮点格式化在模块内部转成整数，避免
+ * newlib-nano 的 %f 依赖。
+ *
+ * @retval true  全部数据已交给 USB CDC（最后一块可能仍在发送）
+ * @retval false USB 未连接 / 发送超时 / 参数非法
+ */
+bool uart_stream_send_sweep_csv(const measurement_point_t *points, uint32_t count);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# 主机回归（L2）：编译并运行所有不依赖 HAL 的纯 C 测试。
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+BUILD=$(mktemp -d "${TMPDIR:-/tmp}/hust-sti-host-tests.XXXXXX")
+trap 'rm -rf "$BUILD"' EXIT HUP INT TERM
+
+CC=${CC:-gcc}
+CFLAGS="-std=c11 -Wall -Wextra -Werror -I$ROOT/Core/Inc -I$ROOT/app/inc"
+
+echo "== test_signal_analysis =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_signal_analysis.c" \
+    "$ROOT/Core/Src/signal_analysis.c" "$ROOT/Core/Src/signal_math.c" \
+    -lm -o "$BUILD/test_signal_analysis"
+"$BUILD/test_signal_analysis"
+
+echo "== test_dds =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_dds.c" "$ROOT/Core/Src/dds.c" \
+    -lm -o "$BUILD/test_dds"
+"$BUILD/test_dds"
+
+echo "== test_sweep_math =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_sweep_math.c" "$ROOT/app/src/sweep_math.c" \
+    -lm -o "$BUILD/test_sweep_math"
+"$BUILD/test_sweep_math"
+
+echo "== test_measurement_state =="
+"$CC" -std=c11 -Wall -Wextra -Werror \
+    -I"$ROOT/tests/host/stub" -I"$ROOT/Core/Inc" -I"$ROOT/app/inc" \
+    "$ROOT/tests/host/test_measurement_state.c" "$ROOT/Core/Src/measurement.c" \
+    "$ROOT/app/src/sweep_math.c" -lm -o "$BUILD/test_measurement_state"
+"$BUILD/test_measurement_state"
+
+echo "all host tests passed"

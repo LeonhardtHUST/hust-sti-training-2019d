@@ -23,7 +23,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "acquisition.h"
+#include "dds_board.h"
 #include "key.h"
+#include "measurement.h"
 #include "signal_analysis.h"
 #include "ui.h"
 #include "uart_stream.h"
@@ -112,6 +114,8 @@ int main(void)
   uart_stream_init();
   ui_init();
   key_init();
+  measurement_init();
+  (void)dds_board_init();   /* 引脚未确认时返回 false，不阻塞软件四 */
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -121,21 +125,74 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* KEY1（PB8/BOOT0）按下为高电平；去抖与边沿判定交给 key 模块，
-     * 一次按压只产生一个 KEY_EVENT_ACQUIRE，按住不会重复启动采集。
-     * 引脚语义统一走 xpulse.h 的 XPULSE_* 宏，不依赖 CubeMX 生成的 KEY1_* 宏。 */
-    if (key_poll() == KEY_EVENT_ACQUIRE) {
-      (void)acq_start();
+    static uint32_t last_heartbeat_ms;
+    static uint32_t last_progress_ms;
+    static uint32_t last_progress_count;
+
+    const uint32_t now_ms = HAL_GetTick();
+
+    /* 板载红灯 500 ms 心跳；不用 TIM6 中断，避免 400 kHz 回调拖慢采集。 */
+    if ((now_ms - last_heartbeat_ms) >= 500U) {
+      last_heartbeat_ms = now_ms;
+      XPULSE_LED_R_TOGGLE();
     }
-    if (acq_is_done()) {
+
+    /* KEY1（PB8/BOOT0）：短按单次采集，长按启动/中止扫频。
+     * 去抖与边沿判定在 key 模块，引脚语义统一走 xpulse.h。 */
+    const key_event_t key_event = key_poll();
+    if (key_event == KEY_EVENT_ACQUIRE) {
+      if (measurement_state() == MEASUREMENT_IDLE) {
+        if (acq_start() == ACQ_ERROR) {
+          acq_reset();
+          ui_show_text("ACQ ERROR");
+        }
+      }
+    } else if (key_event == KEY_EVENT_SWEEP) {
+      if (measurement_is_active()) {
+        measurement_abort();
+        ui_show_text("SWEEP ABORT");
+      } else if (dds_board_is_ready()) {
+        if (measurement_start()) {
+          ui_show_text("SWEEP START");
+        } else {
+          ui_show_text("SWEEP ERROR");
+        }
+      } else {
+        ui_show_text("DDS N/A");
+      }
+    }
+
+    /* 扫频状态机非阻塞推进；采集帧由它自己取走，主循环不再重复消费。 */
+    measurement_poll();
+
+    const uint32_t progress_count = measurement_point_count();
+    if (measurement_is_active() &&
+        (((now_ms - last_progress_ms) >= 250U) ||
+         (progress_count != last_progress_count))) {
+      last_progress_ms = now_ms;
+      last_progress_count = progress_count;
+      ui_show_sweep_progress(progress_count, measurement_target_count(),
+                             measurement_current_freq_hz());
+    }
+
+    if (measurement_state() == MEASUREMENT_REPORT) {
+      ui_show_sweep_summary(measurement_mid_gain_db(), measurement_cutoff_hz(),
+                            progress_count);
+      (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
+      measurement_ack();
+    } else if (measurement_state() == MEASUREMENT_ERROR) {
+      ui_show_text("SWEEP ERROR");
+      measurement_ack();
+    } else if ((measurement_state() == MEASUREMENT_IDLE) && acq_is_done()) {
       acq_frame_t frame;
       sa_result_t result;
-      acq_get_frame(&frame);
-      /* 先算、再显示、最后把整帧文本交给 USB CDC：显示层只读结果，不改单位也不改数据。
-       * 各环节都只做一次、不重试、不阻塞等待；上位机没连或显示慢都不影响下一次按键采集。 */
-      sa_channels_analyse(&frame, &result);
-      ui_show_result(&result);
-      (void)uart_stream_send_frame(&frame);
+      if (acq_get_frame(&frame) == ACQ_OK) {
+        /* 先算、再显示、最后把整帧文本交给 USB CDC：显示层只读结果，不改单位也不改数据。
+         * 各环节都只做一次、不重试、不阻塞等待；上位机没连或显示慢都不影响下一次按键采集。 */
+        sa_channels_analyse(&frame, &result);
+        ui_show_result(&result);
+        (void)uart_stream_send_frame(&frame);
+      }
     }
   }
   /* USER CODE END 3 */
@@ -438,12 +495,8 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
-{
-  if (htim->Instance == TIM6) {
-    HAL_GPIO_TogglePin(XPULSE_LED_R_GPIO_Port, XPULSE_LED_R_Pin);
-  }
-}
+/* 心跳改在主循环里用 HAL_GetTick() 节流，TIM6 只作为 ADC 触发源，
+ * 不使能更新中断。 */
 /* USER CODE END 4 */
 
 /**
