@@ -49,7 +49,8 @@
 | C2 | 已安装 FW_G4 包（V1.6.3，与 PlatformIO 包同版本） | CubeMX → Help → Manage embedded software packages；本机通常在 `<用户目录>/STM32Cube/Repository/STM32Cube_FW_G4_V1.6.3` | `project generate` 失败 |
 | C3 | PlatformIO Core | `pio --version` | 无法构建 / 烧录 |
 | C4 | 主机 GCC | `gcc --version` | L2 主机回归跑不了；`pio run` 不受影响 |
-| C5 | Node.js ≥ 22.12 + pnpm / npm / `vp` 之一 | `node --version`、`pnpm --version` | `scripts/` 里的初始化、clangd、删除示例命令与 commitlint 校验跑不了；**不参与固件编译** |
+| C5 | Node.js ≥ 22.13 + pnpm / npm / `vp` 之一 | `node --version`、`pnpm --version` | `scripts/` 里的初始化、clangd、删除示例命令与 commitlint 校验跑不了；`host/` 上位机的 `stripTypeScriptTypes` 也要求 22.13+；**不参与固件编译** |
+| C8 | Chrome / Edge 89+ 与 STM32 VCP 驱动（Windows 优先） | 打开 `http://127.0.0.1:8080/`，点连接看是否弹出串口选择 | 浏览器上位机无法通过 Web Serial 连接 USB CDC；固件串口数据仍可用 VOFA+ 等工具查看 |
 | C6 | 默认 ST-Link 走 SWD；目标板正确供电、共地，VTref 接线按探针定义 | 看探针型号与接线 | 探针与固件不匹配或目标无电会连接失败 |
 | C7 | 首次 `pio run` 需联网下载 ststm32 平台与 CubeG4 包 | — | 离线首次构建失败 |
 

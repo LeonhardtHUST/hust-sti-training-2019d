@@ -42,18 +42,25 @@ sweep_math
 measurement
   Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis，
   并用 sweep_math 生成频点与派生量
+
+host_link
+  USB CDC 上位机控制通道：ISR 只把字节放进环形缓冲，主循环解析
+  C/S/A/?/V 并通过 uart_stream 发送 @OK/@ERR/@STATUS/@VERSION
 ```
 
 ## 依赖方向
 
 ```text
-main ──► key, acquisition, signal_analysis, ui, uart_stream, measurement, dds_board
+main ──► key, acquisition, signal_analysis, ui, uart_stream, measurement, dds_board, host_link
 measurement ──► dds, acquisition, signal_analysis, sweep_math
 dds_board ──► dds, xpulse.h（HAL 只出现在这一层）
+host_link ──► uart_stream（只发控制应答）
 ui ──► signal_analysis（仅依赖结果结构体）
 uart_stream ──► measurement（仅依赖结果结构体，用于 CSV）
 signal_analysis ──► acquisition（仅依赖采样帧视图）
 sweep_math ──► 无
+
+PC 浏览器（Web Serial） ──► USB CDC ──► host_link / uart_stream
 ```
 
 规则：
@@ -77,6 +84,7 @@ sweep_math ──► 无
 ## 并发约定
 
 - 目前**无 RTOS**，全部逻辑跑在主循环。中断服务程序只做两件事：清标志、置标志。
+- USB 接收中断只调用 `host_link_feed()` 拷贝字节到环形缓冲，不在 ISR 里解析命令或应答。
 - 禁止在 ISR 中调用 `ui` / `uart_stream` / `dds`。
 - `measurement_poll()` 与 `key` 轮询在主循环内串行执行，天然互斥，不需要锁。
 
@@ -85,12 +93,29 @@ sweep_math ──► 无
 ```text
 HAL_Init → SystemClock_Config → GPIO（CubeMX 生成）
         → acq_init → uart_stream_init → ui_init → key_init
-        → measurement_init → dds_board_init（未启用时返回 false）
+        → measurement_init → dds_board_init（未启用时返回 false）→ host_link_init
 主循环：
         轮询 key 事件（短按单次采集 / 长按启动或中止扫频）
         → measurement_poll()（Software V）
+        → host_link_poll()（PC 命令 C/S/A/?/V）
         → 扫频进度/结果 UI 刷新
         → 板载红灯（PC2）500 ms 心跳
+```
+
+## PC 上位机边界
+
+```text
+host/src/core
+  纯 TypeScript：拼行、FireWater 拼帧、扫频 CSV、命令编解码、波形/扫频分析；
+  不依赖 Node、DOM 或 Web Serial，Node 测试和浏览器共用同一份实现
+
+host/src/server.ts
+  Node native TypeScript 本地静态服务器：托管 host/web，按请求把 .ts 去类型后
+  作为 ES Module 返回；不接触串口、不保存数据
+
+host/web
+  浏览器 UI：Web Serial 直接打开 USB CDC，调用 core 解析/分析，uPlot 绘图，
+  Blob 导出；Windows 优先 Chrome/Edge
 ```
 
 ## 尚未确定（`TBD`）

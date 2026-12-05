@@ -21,6 +21,7 @@ L5 硬件测试范围，未在本次代码工作中冒充完成。
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
 - [架构说明](docs/architecture.md)
+- [上位机 USB CDC 协议](docs/HOST-PROTOCOL.md)
 - [硬件实测缺项](docs/HARDWARE-TESTS.md)
 
 ## 目标平台
@@ -34,7 +35,9 @@ L5 硬件测试范围，未在本次代码工作中冒充完成。
 - STM32CubeMX
 - PlatformIO Core（`pio`）
 - VS Code + PlatformIO + Cortex-Debug 扩展
-- Node.js ≥ 22.12 + 包管理器（[Vite+](https://viteplus.dev/) 的 `vp`、`npm`、`pnpm` 任一）—— 仅用于提交信息校验，不参与固件编译
+- Node.js ≥ 22.13 + 包管理器（[Vite+](https://viteplus.dev/) 的 `vp`、`npm`、`pnpm` 任一）——
+  提交信息校验与浏览器上位机的本地静态服务器，不参与固件编译
+- Chrome / Edge（Windows 优先）—— 上位机通过 Web Serial 直接访问 USB CDC
 
 ## 编译
 
@@ -47,6 +50,19 @@ pio run
 ```bash
 pio run -t upload
 ```
+
+## 上位机
+
+浏览器上位机通过 Web Serial 直接打开板载 USB CDC，支持波形、扫频 Bode、CSV 导出和
+`C/S/A/?/V` 控制命令。Node 只负责本地静态服务器，不接触串口。
+
+```bash
+pnpm --dir host install
+pnpm --dir host start --open
+```
+
+然后访问 `http://127.0.0.1:8080/`。Windows 需要 Chrome/Edge 89+；连接前关闭 VOFA+、
+PuTTY 等占用同一 COM 口的程序。协议见 [上位机 USB CDC 协议](docs/HOST-PROTOCOL.md)。
 
 ## 修改外设
 
@@ -400,7 +416,8 @@ pio run -t compiledb
 复制模板后必查项见 [占位符清单](docs/PLACEHOLDERS.md)，工具实测结论见
 [CubeMX 工具实测](docs/TOOLING-cubemx.md)，调试配置见
 [Cortex-Debug 调试示例](docs/DEBUG-CORTEX.md)，模块边界见 [架构说明](docs/architecture.md)，
-尚未完成的 L5 实板项见 [硬件实测缺项](docs/HARDWARE-TESTS.md)。
+上位机运行说明见 [host/README.md](host/README.md)，尚未完成的 L5 实板项见
+[硬件实测缺项](docs/HARDWARE-TESTS.md)。
 
 - **版本锁定**：PlatformIO Core 6.2.0、`ststm32@20.1.0`、`framework-stm32cubeg4@1.6.3`、
   `toolchain-gccarmnoneeabi@1.70201.0`、`tool-ldscripts-ststm32@0.3.0`、

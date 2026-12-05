@@ -14,6 +14,7 @@
 | `Core/Inc/xpulse.h` | 人 | 板级「信号 → 引脚」映射 | 头文件，CubeMX 不生成 |
 | `app/` | 人 | **新写的业务代码** | `app/src/**` 全编，继承 `-Werror` |
 | `lib/<name>/` | 人 | 可复用 / 第三方组件（`library.json` 自述，见 [库封装范式](LIB-PATTERN.md)） | 仅被 `#include` 链拉入时编译；要强制全量编译用 `lib_deps` |
+| `host/` | 人 | 浏览器上位机：Node native TS 静态服务器 + Web Serial + 协议/分析核心 | 不参与固件；`host/` 独立 `package.json` / lockfile |
 | `boards/` `docs/` `scripts/` | 人 | 板卡定义、文档、脚本 | 不参与 |
 
 **本次只建立 `app/` 落点，没有迁移既有模块。** 8 个模块（`acquisition`、
@@ -108,3 +109,17 @@ USB CSV 格式化。**验证等级：L2 + L3 + L4**：`./tests/host/run.sh` 全�
 `pio run` SUCCESS；CubeMX 无头重生成无 `Cannot map`，`MX_ADC1_Init` / `MX_TIM6_Init` /
 `MX_SPI2_Init` / `MX_USB_Device_Init` 齐全，USER CODE 块保留。**未做 L5 实板**，
 缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。
+
+## 7. `host/` 上位机
+
+`host/` 是独立的 Node 工程，不参与 PlatformIO 的 `src_dir` 构建：
+
+- `host/src/core/`：纯 TypeScript 协议/分析核心，Node 测试和浏览器共用。
+- `host/src/server.ts`：本地静态服务器，按请求把 `.ts` 去类型后返回浏览器。
+- `host/web/`：浏览器 UI、Web Serial、uPlot 图表。
+- `host/test/`：`node:test` 单元测试。
+- 独立 `host/package.json` / `pnpm-lock.yaml`；根 `package.json` 只提供转发脚本。
+- 串口由浏览器 Web Serial 直接访问，Node 只依赖内置模块 + `uplot` 静态资源，
+  不使用 `serialport`。
+- 运行与 Windows 驱动说明见 [host/README.md](../host/README.md)，协议见
+  [上位机 USB CDC 协议](HOST-PROTOCOL.md)。

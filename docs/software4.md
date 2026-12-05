@@ -6,6 +6,8 @@
 > 2026-12-05 补了非阻塞心跳、ADC 错误恢复和可标定的 VREF/前端系数宏；
 > 尚未验证的仍是 L5 项：数值读数精度（`VREF+` 未标定）、VOFA+ 波形、相位实测误差。
 > 输入悬空时 Vpp 会读到 80–800 mV 的噪声，属高阻节点拾噪，不是零点漂移。
+> PC 端浏览器上位机已能通过 Web Serial 接收 FireWater 波形、重算 Vpp/DC/相位并导出 CSV；
+> 协议见 [上位机 USB CDC 协议](HOST-PROTOCOL.md)。
 > 完整硬件缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。
 
 ## 1. 作业要求

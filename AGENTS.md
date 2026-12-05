@@ -36,7 +36,7 @@
 ```
 
 - `<type>` 只能是：`feat` `fix` `docs` `chore` `refactor` `test` `build` `ci` `perf` `style` `revert`。
-- `<scope>` 可选，用文件名 / 模块名：`ioc` `pio` `app` `board` `vscode` `scripts` `core` `git` `docs` `xpulse` `deps`。
+- `<scope>` 可选，用文件名 / 模块名：`ioc` `pio` `app` `host` `board` `vscode` `scripts` `core` `git` `docs` `xpulse` `deps`。
 - **简述用中文**、动词开头、不超过 50 字、结尾不加句号；正文说清「为什么」，不要复述 diff。
 - 破坏性变更写成 `feat(core)!: ...`，或在 footer 写 `BREAKING CHANGE: ...`。
 - 提交信息里如实写明本次改动的**验证等级**（见 §3），没验证就写「未验证」。
@@ -109,7 +109,7 @@ feat: 加了很多功能还顺手格式化全仓库     # 不原子
 9. **行尾统一 LF**（`.gitattributes` 的 `* text=auto eol=lf`，`.editorconfig` 一致，
    `c/h/ioc/ini/json/md` 用 2 空格缩进）。CubeMX 仍可能把生成文件写成 CRLF；
    `text` 属性在 `add` / `status` / `diff` 时归一化，不要为 CubeMX 目录恢复 `eol=crlf`。
-10. **自有目录用小写**（`app/`、`boards/`、`docs/`、`scripts/`）；
+10. **自有目录用小写**（`app/`、`host/`、`boards/`、`docs/`、`scripts/`）；
     CubeMX 管理的 `Core/`、`Drivers/`、`Middlewares/` 保持工具命名与位置。
 11. **编辑 `Core/**` 前关闭 `editor.formatOnSave`**，或用 `// clang-format off` 保护，
     只保留与本次任务相关的 diff；避免保存时整篇重排 `main.c` 造成巨大无关 diff。
