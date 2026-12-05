@@ -22,7 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
-
+#include "host_link.h"
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -264,8 +264,9 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-  /* 接收长度由 USB 栈自行管理，这里不用 Len；显式标记避免 -Wunused-parameter。 */
-  (void)Len;
+  /* 收到的字节直接进 host_link 环形缓冲；解析与应答在主循环完成，
+   * 中断里不做任何阻塞操作。送入后立刻重新挂接收包。 */
+  host_link_feed(Buf, *Len);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
   return (USBD_OK);

@@ -32,4 +32,9 @@ echo "== test_measurement_state =="
     "$ROOT/app/src/sweep_math.c" -lm -o "$BUILD/test_measurement_state"
 "$BUILD/test_measurement_state"
 
+echo "== test_host_link =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_host_link.c" "$ROOT/app/src/host_link.c" \
+    -lm -o "$BUILD/test_host_link"
+"$BUILD/test_host_link"
+
 echo "all host tests passed"

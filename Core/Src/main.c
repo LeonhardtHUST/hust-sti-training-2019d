@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "acquisition.h"
 #include "dds_board.h"
+#include "host_link.h"
 #include "key.h"
 #include "measurement.h"
 #include "signal_analysis.h"
@@ -116,6 +117,7 @@ int main(void)
   key_init();
   measurement_init();
   (void)dds_board_init();   /* 引脚未确认时返回 false，不阻塞软件四 */
+  host_link_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -164,6 +166,92 @@ int main(void)
 
     /* 扫频状态机非阻塞推进；采集帧由它自己取走，主循环不再重复消费。 */
     measurement_poll();
+
+    /* 上位机命令通道：USB CDC 收到的一行命令在这里顺序执行，与按键、扫频
+     * 状态机同在主循环里串行；ISR 只负责把字节放进 host_link 环形缓冲。 */
+    switch (host_link_poll()) {
+    case CAPTURE:
+      /* 只有测量空闲时才允许启动单次采集，避免和扫频抢同一帧数据。 */
+      if (measurement_state() != MEASUREMENT_IDLE) {
+        host_link_send_error("BUSY");
+      } else {
+        const acq_status_t status = acq_start();
+        if (status == ACQ_OK) {
+          host_link_send_ok("C");
+        } else if (status == ACQ_BUSY) {
+          host_link_send_error("BUSY");
+        } else {
+          host_link_send_error("ACQ");
+        }
+      }
+      break;
+    case SWEEP:
+      if (measurement_is_active()) {
+        host_link_send_error("BUSY");
+      } else if (!dds_board_is_ready()) {
+        host_link_send_error("DDS");
+      } else if (measurement_start()) {
+        host_link_send_ok("S");
+      } else {
+        host_link_send_error("SWEEP");
+      }
+      break;
+    case ABORT:
+      measurement_abort();
+      acq_reset();
+      host_link_send_ok("A");
+      break;
+    case STATUS: {
+      const measurement_state_t state = measurement_state();
+      const char *state_text = "UNKNOWN";
+      switch (state) {
+      case MEASUREMENT_IDLE:
+        state_text = "IDLE";
+        break;
+      case MEASUREMENT_SET_FREQ:
+        state_text = "SET_FREQ";
+        break;
+      case MEASUREMENT_SETTLE:
+        state_text = "SETTLE";
+        break;
+      case MEASUREMENT_ACQUIRE:
+        state_text = "ACQUIRE";
+        break;
+      case MEASUREMENT_ANALYZE:
+        state_text = "ANALYZE";
+        break;
+      case MEASUREMENT_STORE:
+        state_text = "STORE";
+        break;
+      case MEASUREMENT_REPORT:
+        state_text = "REPORT";
+        break;
+      case MEASUREMENT_ERROR:
+        state_text = "ERROR";
+        break;
+      default:
+        state_text = "UNKNOWN";
+        break;
+      }
+
+      /* 截止频率只在有效范围内转成整数上报；非法值 / NaN 一律报 0。 */
+      const float cutoff = measurement_cutoff_hz();
+      const uint32_t cutoff_hz =
+          ((cutoff > 0.0f) && (cutoff < 1.0e9f)) ? (uint32_t)cutoff : 0U;
+      host_link_send_status(state_text, measurement_point_count(),
+                            measurement_target_count(), cutoff_hz);
+      break;
+    }
+    case VERSION:
+      host_link_send_version("2019d/1");
+      break;
+    case UNKNOWN:
+      host_link_send_error("CMD");
+      break;
+    case NONE:
+    default:
+      break;
+    }
 
     const uint32_t progress_count = measurement_point_count();
     if (measurement_is_active() &&
