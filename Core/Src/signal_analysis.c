@@ -10,8 +10,9 @@
 #include "signal_analysis.h"
 
 /*
- * TODO(软件四):
- *   1. 码值 -> 电压换算系数（VREF、前端衰减）待标定，当前按 3.0V / 4096 档换算。
+ * 码值 -> 电压换算系数由 signal_analysis.h 的 SA_ADC_VREF_V /
+ * SA_ADC_FULL_SCALE / SA_FRONTEND_INPUT_SCALE 决定。默认仍是 3.0 V / 4096，
+ * 实际 VREF+ 与前端衰减需要在板上标定后通过构建宏覆盖。
  */
 
 /*

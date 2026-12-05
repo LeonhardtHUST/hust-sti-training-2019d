@@ -12,7 +12,7 @@
 extern ADC_HandleTypeDef hadc1;
 
 /*
- * TODO(软件四): 外设已在 CubeMX 中配置，本文件尚未接上：
+ * 外设由 CubeMX 配置：
  *   - TIM6 TRGO 每 2.5 µs 触发一次（400 kHz）
  *   - ADC1 规则组序列 CH1 -> CH2，12 位，PA0/PA1 单端
  *   - DMA1_Channel1，ADC 请求 -> 内存，半字宽度，ACQ_TOTAL_SAMPLES 次传输
@@ -38,9 +38,18 @@ void acq_init(void)
 {
     s_state = ACQ_STATE_IDLE;
     if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) != HAL_OK) {
+        /* 校准失败不在这里死循环：主循环还要继续跑按键、屏幕和 USB。
+         * acq_start() 会把错误返回给调用方，acq_reset() 可重试。 */
         s_state = ACQ_STATE_ERROR;
-        Error_Handler();
     }
+}
+
+void acq_reset(void)
+{
+    if (s_state != ACQ_STATE_IDLE) {
+        (void)HAL_ADC_Stop_DMA(&hadc1);
+    }
+    s_state = ACQ_STATE_IDLE;
 }
 
 acq_status_t acq_start(void)
@@ -106,5 +115,15 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
         if (s_state == ACQ_STATE_BUSY) {
             s_state = ACQ_STATE_DONE;
         }
+    }
+}
+
+/**
+ * @brief ADC 错误回调：只置错误标志，不在 ISR 里调用阻塞式 HAL。
+ */
+void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
+{
+    if (hadc->Instance == ADC1) {
+        s_state = ACQ_STATE_ERROR;
     }
 }

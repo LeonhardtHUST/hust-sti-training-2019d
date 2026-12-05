@@ -16,7 +16,31 @@
 #include "signal_math.h"
 #include "acquisition.h"
 
-#define SA_VOLTS_PER_COUNT  (3.0f / 4096.0f)
+/*
+ * ADC 码值到输入端电压的换算系数。
+ *
+ * 三个宏都允许在构建时用 -D 覆盖，便于板上标定：
+ *   - SA_ADC_VREF_V：ADC 的 VREF+ / VDDA 实测值；
+ *   - SA_ADC_FULL_SCALE：12 位 ADC 的满量程码值数（4096）；
+ *   - SA_FRONTEND_INPUT_SCALE：输入端电压 / ADC 引脚电压。
+ *     直连为 1.0；若前端是 10:1 衰减，则填 10.0。
+ *
+ * 默认值仍是 3.0 V / 4096，未标定时读数会与实际有偏差，见
+ * docs/software4.md 的硬件缺项。
+ */
+#ifndef SA_ADC_VREF_V
+#define SA_ADC_VREF_V             3.0f
+#endif
+
+#ifndef SA_ADC_FULL_SCALE
+#define SA_ADC_FULL_SCALE         4096.0f
+#endif
+
+#ifndef SA_FRONTEND_INPUT_SCALE
+#define SA_FRONTEND_INPUT_SCALE   1.0f
+#endif
+
+#define SA_VOLTS_PER_COUNT  (SA_ADC_VREF_V / SA_ADC_FULL_SCALE * SA_FRONTEND_INPUT_SCALE)
 
 /** 非法输入的统一返回标记；合法的电压（>= 0）/ 角度结果不会达到该量级。 */
 #define SA_INVALID_RESULT   (-FLT_MAX)
