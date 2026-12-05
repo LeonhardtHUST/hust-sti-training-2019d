@@ -1,0 +1,1069 @@
+/**
+ * 浏览器 UI 主程序：串口 -> 协议路由 -> 图表 / 表格 / 日志，以及命令队列和导出。
+ *
+ * 数据流：
+ *   SerialConnection（拼行） -> router.pushLine -> RoutingEvent
+ *     control 事件额外交给 CommandQueue.handleLine，匹配命令 Promise；
+ *     sweep-point 重置 250 ms 空闲计时器，超时后 router.finishSweep()。
+ */
+
+import {
+  CommandQueue,
+  DEFAULT_ANALYSIS_CONFIG,
+  DEFAULT_SAMPLES_PER_FRAME,
+  DEFAULT_SWEEP_IDLE_MS,
+  LineSplitter,
+  ProtocolRouter,
+  analyzeSweep,
+  analyzeWaveform,
+  parseControlLine,
+} from '../src/core/index.ts';
+import type {
+  AnalysisConfig,
+  Command,
+  ControlMessage,
+  RoutingEvent,
+  Sample,
+  SweepPoint,
+  SweepResult,
+  WaveformAnalysis,
+  WaveformFrame,
+} from '../src/core/index.ts';
+import { BodePlot, WaveformPlot, waveformTimeAxis } from './plots.ts';
+import { SerialConnection, describePort } from './serial.ts';
+import type { SerialStatus } from './serial.ts';
+import { Ui, formatDb, formatFrequency } from './ui.ts';
+
+const DEMO_WAVEFORM_POINTS = 800;
+const DEMO_SAMPLE_RATE_HZ = 400000;
+const DEMO_WAVE_FREQ_HZ = 1000;
+const DEMO_SWEEP_POINTS = 61;
+const DEMO_SWEEP_MIN_HZ = 100;
+const DEMO_SWEEP_MAX_HZ = 100000;
+const DEMO_SWEEP_CUTOFF_HZ = 10000;
+const DEMO_INPUT_VPP_MV = 2000;
+
+const ERROR_HINTS: Readonly<Record<string, string>> = {
+  BUSY: '设备忙：采集或扫频正在进行，或上一帧尚未取走',
+  DDS: 'AD9959 未就绪或板级引脚未配置',
+  SWEEP: '扫频启动失败',
+  ACQ: '采集启动失败',
+  CMD: '设备不认识该命令',
+  ERROR: '设备返回错误',
+};
+
+const analysisConfig: AnalysisConfig = { ...DEFAULT_ANALYSIS_CONFIG };
+
+let samplesPerFrame = DEFAULT_SAMPLES_PER_FRAME;
+let router = new ProtocolRouter({ samplesPerFrame });
+
+const lineSplitter = new LineSplitter();
+const ui = new Ui();
+const waveformPlot = new WaveformPlot(ui.waveformPlotContainer);
+const bodePlot = new BodePlot(ui.bodePlotContainer);
+
+const serial = new SerialConnection(lineSplitter, {
+  onLine: (line) => {
+    handleSerialLine(line);
+  },
+  onStatusChange: (status) => {
+    handleSerialStatus(status);
+  },
+  onDisconnect: (reason) => {
+    handleUnexpectedDisconnect(reason);
+  },
+});
+
+const commandQueue = new CommandQueue({
+  write: (text: string): Promise<void> => serial.write(text),
+});
+
+let demoMode = false;
+let demoSeq = 0;
+let pendingCommands = 0;
+let sweepIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let samplesReceived = 0;
+let waveformCount = 0;
+let sweepTarget = 0;
+let lastFrame: WaveformFrame | null = null;
+let lastAnalysis: WaveformAnalysis | null = null;
+let lastSweepResult: SweepResult | null = null;
+let currentSweepPoints: SweepPoint[] = [];
+let sweepInProgress = false;
+let grantedPorts: SerialPort[] = [];
+let connecting = false;
+let disconnecting = false;
+let demoBusy = false;
+let firmwareVersion = 'unknown';
+let lastDeviceState = 'UNKNOWN';
+
+type SweepExportData = {
+  points: SweepPoint[];
+  midGainDb: number;
+  cutoffHz: number;
+  complete: boolean;
+};
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function handleSerialLine(line: string): void {
+  const events = router.pushLine(line);
+
+  for (const event of events) {
+    if (event.type === 'control') {
+      const parsed = parseControlLine(line);
+      const consumed = commandQueue.handleLine(line);
+
+      if (parsed.kind === 'unknown') {
+        ui.appendLog('warn', `未知控制行：${parsed.raw}`);
+      } else {
+        const matched = consumed ? '（已匹配命令）' : '';
+        ui.appendLog(consumed ? 'ok' : 'rx', `设备应答：${parsed.raw}${matched}`);
+      }
+    }
+
+    handleRoutingEvent(event);
+  }
+}
+
+function handleRoutingEvent(event: RoutingEvent): void {
+  switch (event.type) {
+    case 'sample':
+      samplesReceived += 1;
+      ui.updateSampleCount(samplesReceived);
+      break;
+
+    case 'waveform':
+      waveformCount += 1;
+      ui.updateWaveformCount(waveformCount);
+      updateWaveformView(event.frame);
+      ui.appendLog(
+        'ok',
+        `收到波形帧 #${event.frame.seq}（${event.frame.samples.length} 点）`,
+      );
+      break;
+
+    case 'sweep-header':
+      beginSweep();
+      break;
+
+    case 'sweep-point':
+      addSweepPoint(event.point);
+      break;
+
+    case 'sweep-end':
+      finishSweep(event.result);
+      break;
+
+    case 'control':
+      handleControlMessage(event.message);
+      break;
+
+    case 'ignored':
+      logIgnoredLine(event.line);
+      break;
+  }
+}
+
+function beginSweep(): void {
+  clearSweepIdleTimer();
+  currentSweepPoints = [];
+  sweepInProgress = true;
+  ui.updateSweepPointCount(0);
+  ui.setSweepProgress(0, 0);
+  ui.renderSweepPoints([], '正在接收扫频数据…');
+  ui.appendLog('info', '收到扫频表头，开始接收频点');
+}
+
+function addSweepPoint(point: SweepPoint): void {
+  currentSweepPoints.push(point);
+  sweepInProgress = true;
+  ui.updateSweepPointCount(currentSweepPoints.length);
+  ui.setSweepProgress(currentSweepPoints.length, sweepTarget);
+  ui.renderSweepPoints(currentSweepPoints);
+  armSweepIdleTimer();
+}
+
+function finishSweep(result: SweepResult): void {
+  clearSweepIdleTimer();
+  sweepInProgress = false;
+  currentSweepPoints = [];
+  sweepTarget = result.points.length;
+  lastSweepResult = result;
+
+  ui.renderSweepPoints(result.points);
+  ui.updateSweepSummary(result);
+  bodePlot.setSweep(result.points, result.midGainDb);
+
+  const cutoff =
+    result.cutoffHz > 0 ? formatFrequency(result.cutoffHz) : '未找到';
+  ui.appendLog(
+    'ok',
+    `扫频完成：${result.points.length} 点，中频增益 ${formatDb(result.midGainDb)}，−3 dB 截止 ${cutoff}`,
+  );
+}
+
+function handleControlMessage(message: ControlMessage): void {
+  switch (message.kind) {
+    case 'ok':
+      ui.setCommandStatus(
+        `设备确认 ${message.command.length > 0 ? message.command : 'OK'}`,
+        'ok',
+      );
+      break;
+
+    case 'error': {
+      const key = message.code.toUpperCase();
+      const hint = ERROR_HINTS[key] ?? '设备返回错误';
+      ui.setCommandStatus(`${message.code}：${hint}`, 'error');
+      ui.appendLog('error', `设备错误 ${message.code}（${hint}）`);
+      break;
+    }
+
+    case 'status':
+      lastDeviceState = message.state;
+      sweepTarget = message.target;
+      ui.setDeviceState(message.state);
+      ui.setSweepProgress(message.points, message.target);
+      if (message.cutoffHz > 0) {
+        ui.updateCutoff(message.cutoffHz);
+      }
+      break;
+
+    case 'version':
+      firmwareVersion = message.version;
+      ui.setFirmwareVersion(message.version);
+      break;
+
+    case 'unknown':
+      break;
+  }
+}
+
+function logIgnoredLine(line: string): void {
+  const shown = line.length > 120 ? `${line.slice(0, 120)}…` : line;
+  ui.appendLog('warn', `忽略无法解析的行：${shown}`);
+}
+
+function armSweepIdleTimer(): void {
+  clearSweepIdleTimer();
+  sweepIdleTimer = setTimeout(() => {
+    sweepIdleTimer = null;
+    const event = router.finishSweep();
+    if (event !== null) {
+      handleRoutingEvent(event);
+    }
+  }, DEFAULT_SWEEP_IDLE_MS);
+}
+
+function clearSweepIdleTimer(): void {
+  if (sweepIdleTimer !== null) {
+    clearTimeout(sweepIdleTimer);
+    sweepIdleTimer = null;
+  }
+}
+
+function updateWaveformView(frame: WaveformFrame): void {
+  lastFrame = frame;
+  const analysis = analyzeWaveform(frame.samples, analysisConfig);
+  lastAnalysis = analysis;
+
+  const time = waveformTimeAxis(frame.samples.length);
+  const ch1Mv = new Array<number>(frame.samples.length);
+  const ch2Mv = new Array<number>(frame.samples.length);
+
+  for (let index = 0; index < frame.samples.length; index += 1) {
+    ch1Mv[index] = analysis.ch1Volts[index] * 1000;
+    ch2Mv[index] = analysis.ch2Volts[index] * 1000;
+  }
+
+  waveformPlot.setWaveform(time, ch1Mv, ch2Mv);
+  ui.updateWaveformStats(analysis);
+  ui.setWaveformMeta(
+    `帧 #${frame.seq} · ${frame.samples.length} 点 · ${(frame.samples.length * 0.0025).toFixed(3)} ms`,
+  );
+}
+
+function refreshWaveformAnalysis(): void {
+  if (lastFrame !== null) {
+    updateWaveformView(lastFrame);
+  }
+}
+
+function restoreCompletedSweepUi(): void {
+  currentSweepPoints = [];
+  sweepInProgress = false;
+
+  if (lastSweepResult === null) {
+    sweepTarget = 0;
+    ui.resetSweep();
+    bodePlot.clear();
+    return;
+  }
+
+  sweepTarget = lastSweepResult.points.length;
+  ui.renderSweepPoints(lastSweepResult.points);
+  ui.updateSweepSummary(lastSweepResult);
+  ui.setSweepProgress(lastSweepResult.points.length, lastSweepResult.points.length);
+  bodePlot.setSweep(lastSweepResult.points, lastSweepResult.midGainDb);
+}
+
+function handleSerialStatus(status: SerialStatus): void {
+  if (demoMode) {
+    return;
+  }
+  ui.setConnectionState(status.state, status.message);
+  if (status.state === 'error') {
+    ui.appendLog('error', status.message);
+  }
+}
+
+function handleUnexpectedDisconnect(reason: string): void {
+  if (demoMode) {
+    return;
+  }
+
+  clearSweepIdleTimer();
+  commandQueue.cancelAll('串口已断开');
+  router.reset();
+  lineSplitter.reset();
+  restoreCompletedSweepUi();
+
+  ui.setConnectionState('error', reason);
+  ui.setCommandStatus(reason, 'error');
+  ui.appendLog('error', reason);
+
+  void serial.close().catch((error: unknown) => {
+    ui.appendLog('warn', `清理串口失败：${describeError(error)}`);
+  });
+}
+
+function prepareForNewSession(): void {
+  clearSweepIdleTimer();
+  commandQueue.cancelAll('新会话');
+  router = new ProtocolRouter({ samplesPerFrame });
+  lineSplitter.reset();
+
+  samplesReceived = 0;
+  waveformCount = 0;
+  sweepTarget = 0;
+  lastFrame = null;
+  lastAnalysis = null;
+  lastSweepResult = null;
+  currentSweepPoints = [];
+  sweepInProgress = false;
+  firmwareVersion = 'unknown';
+  lastDeviceState = 'UNKNOWN';
+
+  ui.resetCounters();
+  ui.resetWaveform();
+  ui.resetSweep();
+  ui.setDeviceState('UNKNOWN');
+  ui.setFirmwareVersion('—');
+  waveformPlot.clear();
+  bodePlot.clear();
+}
+
+async function refreshPorts(): Promise<void> {
+  if (!SerialConnection.isSupported()) {
+    return;
+  }
+
+  try {
+    grantedPorts = await SerialConnection.getPorts();
+    ui.setPorts(
+      grantedPorts.map((port, index) => ({
+        value: `port:${index}`,
+        label: `${describePort(port)} · 已授权 ${index + 1}`,
+      })),
+    );
+  } catch (error) {
+    ui.appendLog('warn', `读取已授权串口失败：${describeError(error)}`);
+  }
+}
+
+async function openPort(port: SerialPort): Promise<void> {
+  if (demoMode) {
+    return;
+  }
+
+  connecting = true;
+  ui.setConnectionState('connecting', `正在连接 ${describePort(port)}…`);
+
+  try {
+    prepareForNewSession();
+    await serial.open(port);
+    connecting = false;
+
+    ui.setConnectionState('connected', `已连接 ${describePort(port)}`);
+    ui.setCommandStatus('已连接，正在查询固件与状态', 'info');
+    ui.appendLog('ok', `串口已连接：${describePort(port)}`);
+
+    void sendCommand('V');
+    void sendCommand('?');
+    await refreshPorts();
+  } catch (error) {
+    const message = describeError(error);
+    ui.setConnectionState('error', `连接失败：${message}`);
+    ui.setCommandStatus('连接失败', 'error');
+    ui.appendLog('error', `连接失败：${message}`);
+  } finally {
+    connecting = false;
+  }
+}
+
+async function handleConnectClick(): Promise<void> {
+  if (demoMode || connecting) {
+    return;
+  }
+
+  const selected = ui.portSelect.value;
+
+  try {
+    let port: SerialPort | null = null;
+
+    if (selected.startsWith('port:')) {
+      const index = Number.parseInt(selected.slice('port:'.length), 10);
+      port = grantedPorts[index] ?? null;
+      if (port === null) {
+        ui.appendLog('warn', '串口列表已变化，请重新选择');
+        await refreshPorts();
+        return;
+      }
+    } else {
+      port = await serial.requestPort(true);
+    }
+
+    if (port === null) {
+      ui.setCommandStatus('已取消串口选择', 'info');
+      ui.appendLog('info', '已取消串口选择');
+      return;
+    }
+
+    await openPort(port);
+  } catch (error) {
+    const message = describeError(error);
+    ui.setConnectionState('error', `选择串口失败：${message}`);
+    ui.setCommandStatus('选择串口失败', 'error');
+    ui.appendLog('error', message);
+    if (selected === 'prompt') {
+      ui.appendLog('info', '可以点击“其他串口…”以无过滤方式重新选择。');
+    }
+  }
+}
+
+async function handleConnectOtherClick(): Promise<void> {
+  if (demoMode || connecting) {
+    return;
+  }
+
+  try {
+    const port = await serial.requestPort(false);
+    if (port === null) {
+      ui.setCommandStatus('已取消串口选择', 'info');
+      ui.appendLog('info', '已取消串口选择');
+      return;
+    }
+    await openPort(port);
+  } catch (error) {
+    const message = describeError(error);
+    ui.setConnectionState('error', `选择串口失败：${message}`);
+    ui.setCommandStatus('选择串口失败', 'error');
+    ui.appendLog('error', message);
+  }
+}
+
+async function closePort(reason: string): Promise<void> {
+  if (disconnecting) {
+    return;
+  }
+
+  disconnecting = true;
+  clearSweepIdleTimer();
+  commandQueue.cancelAll(reason);
+
+  try {
+    await serial.close();
+  } catch (error) {
+    ui.appendLog('warn', `关闭串口失败：${describeError(error)}`);
+  }
+
+  router.reset();
+  lineSplitter.reset();
+  restoreCompletedSweepUi();
+
+  ui.setConnectionState('idle', '未连接');
+  ui.setCommandStatus(reason, 'info');
+  ui.appendLog('info', reason);
+  disconnecting = false;
+}
+
+async function handleDisconnectClick(): Promise<void> {
+  await closePort('用户断开串口');
+}
+
+const invalidTimers = new WeakMap<
+  HTMLInputElement,
+  ReturnType<typeof setTimeout>
+>();
+
+function markInputInvalid(input: HTMLInputElement): void {
+  input.classList.add('invalid');
+  const previous = invalidTimers.get(input);
+  if (previous !== undefined) {
+    clearTimeout(previous);
+  }
+  const timer = setTimeout(() => {
+    input.classList.remove('invalid');
+    invalidTimers.delete(input);
+  }, 1600);
+  invalidTimers.set(input, timer);
+}
+
+function clearInputInvalid(input: HTMLInputElement): void {
+  const timer = invalidTimers.get(input);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    invalidTimers.delete(input);
+  }
+  input.classList.remove('invalid');
+}
+
+function parseNumberInput(
+  input: HTMLInputElement,
+  label: string,
+  min: number,
+  max: number,
+  integer: boolean,
+  fallback: number,
+): number | null {
+  const value = Number(input.value);
+  const invalid =
+    input.value.trim().length === 0 ||
+    !Number.isFinite(value) ||
+    value < min ||
+    value > max ||
+    (integer && !Number.isInteger(value));
+
+  if (invalid) {
+    markInputInvalid(input);
+    input.value = String(fallback);
+    const range = `${min} ≤ 值 ≤ ${max}`;
+    const suffix = integer ? '，且必须是整数' : '';
+    ui.appendLog('error', `${label} 范围非法：需要 ${range}${suffix}`);
+    return null;
+  }
+
+  clearInputInvalid(input);
+  return value;
+}
+
+function handleVrefChange(): void {
+  const value = parseNumberInput(ui.vrefInput, 'VREF', 0.1, 10, false, analysisConfig.vref);
+  if (value === null) {
+    return;
+  }
+  analysisConfig.vref = value;
+  ui.setCommandStatus(`VREF = ${value.toFixed(3)} V`, 'info');
+  ui.appendLog('info', `VREF 已更新为 ${value.toFixed(3)} V`);
+  refreshWaveformAnalysis();
+}
+
+function handleFrontendScaleChange(): void {
+  const value = parseNumberInput(
+    ui.frontendScaleInput,
+    '前端系数',
+    0.01,
+    1000,
+    false,
+    analysisConfig.frontendScale,
+  );
+  if (value === null) {
+    return;
+  }
+  analysisConfig.frontendScale = value;
+  ui.setCommandStatus(`前端系数 = ${value}`, 'info');
+  ui.appendLog('info', `前端系数已更新为 ${value}`);
+  refreshWaveformAnalysis();
+}
+
+function handleSamplesPerFrameChange(): void {
+  const value = parseNumberInput(
+    ui.samplesPerFrameInput,
+    '每帧点数',
+    2,
+    20000,
+    true,
+    samplesPerFrame,
+  );
+  if (value === null) {
+    return;
+  }
+
+  samplesPerFrame = value;
+  router = new ProtocolRouter({ samplesPerFrame });
+  clearSweepIdleTimer();
+  currentSweepPoints = [];
+  sweepInProgress = false;
+  restoreCompletedSweepUi();
+  ui.appendLog('info', `每帧点数已改为 ${value}，后续波形按新帧长拼帧`);
+}
+
+async function handleDemoToggle(): Promise<void> {
+  if (demoBusy) {
+    return;
+  }
+
+  demoBusy = true;
+  const enabled = ui.demoToggle.checked;
+
+  try {
+    if (enabled) {
+      if (serial.isConnected) {
+        await closePort('切换到演示模式');
+      }
+
+      demoMode = true;
+      demoSeq = 0;
+      prepareForNewSession();
+      ui.setDemoMode(true);
+      ui.setConnectionState('demo', '演示模式（无需串口）');
+      ui.setCommandStatus('演示模式：控制按钮已禁用', 'info');
+      ui.appendLog(
+        'info',
+        '演示模式已开启：合成 1 kHz 波形与 100 Hz–100 kHz 低通扫频',
+      );
+      loadDemoData();
+    } else {
+      demoMode = false;
+      prepareForNewSession();
+      ui.setDemoMode(false);
+      ui.setConnectionState('idle', '未连接');
+      ui.setCommandStatus('已退出演示模式', 'info');
+      ui.appendLog('info', '已退出演示模式，数据已清空');
+    }
+  } finally {
+    demoBusy = false;
+    ui.setDemoMode(demoMode);
+  }
+}
+
+function loadDemoData(): void {
+  firmwareVersion = 'DEMO';
+  lastDeviceState = 'DEMO';
+  ui.setFirmwareVersion('DEMO');
+  ui.setDeviceState('DEMO');
+
+  const frame = buildDemoWaveform();
+  samplesReceived = frame.samples.length;
+  waveformCount = 1;
+  ui.updateSampleCount(samplesReceived);
+  ui.updateWaveformCount(waveformCount);
+  updateWaveformView(frame);
+
+  const result = buildDemoSweep();
+  finishSweep(result);
+
+  ui.appendLog('ok', '演示数据已载入：800 点波形 + 61 点扫频');
+}
+
+function voltsToCode(volts: number): number {
+  const fullScale = analysisConfig.fullScale ?? 4096;
+  const span = analysisConfig.vref * analysisConfig.frontendScale;
+  if (!Number.isFinite(span) || span <= 0) {
+    return 0;
+  }
+  const code = Math.round((volts / span) * fullScale);
+  return Math.min(4095, Math.max(0, code));
+}
+
+function buildDemoWaveform(): WaveformFrame {
+  demoSeq += 1;
+  const samples: Sample[] = [];
+
+  for (let index = 0; index < DEMO_WAVEFORM_POINTS; index += 1) {
+    const time = index / DEMO_SAMPLE_RATE_HZ;
+    const theta = 2 * Math.PI * DEMO_WAVE_FREQ_HZ * time;
+    const ch1 = 1.75 + 0.75 * Math.sin(theta);
+    const ch2 = 1.0 + 1.0 * Math.sin(theta - Math.PI / 3);
+    samples.push({ ch1: voltsToCode(ch1), ch2: voltsToCode(ch2) });
+  }
+
+  return {
+    seq: demoSeq,
+    receivedAt: Date.now(),
+    samples,
+  };
+}
+
+function buildDemoSweep(): SweepResult {
+  demoSeq += 1;
+  const points: SweepPoint[] = [];
+  const ratio = (DEMO_SWEEP_MAX_HZ / DEMO_SWEEP_MIN_HZ) **
+    (1 / (DEMO_SWEEP_POINTS - 1));
+
+  for (let index = 0; index < DEMO_SWEEP_POINTS; index += 1) {
+    const frequency = DEMO_SWEEP_MIN_HZ * ratio ** index;
+    const gainLinear = 1 / Math.sqrt(1 + (frequency / DEMO_SWEEP_CUTOFF_HZ) ** 2);
+    const gainDb = 20 * Math.log10(gainLinear);
+    const phaseDeg = (-Math.atan(frequency / DEMO_SWEEP_CUTOFF_HZ) * 180) / Math.PI;
+    const outputVppMv = DEMO_INPUT_VPP_MV * gainLinear;
+
+    points.push({
+      freqHz: frequency,
+      inputVppMv: DEMO_INPUT_VPP_MV,
+      outputVppMv,
+      gainDb,
+      phaseDeg,
+    });
+  }
+
+  const analysis = analyzeSweep(points);
+  return {
+    seq: demoSeq,
+    receivedAt: Date.now(),
+    points,
+    midGainDb: analysis.midGainDb,
+    cutoffHz: analysis.cutoffHz,
+  };
+}
+
+async function sendCommand(command: Command): Promise<void> {
+  if (demoMode) {
+    ui.appendLog('warn', '演示模式下控制按钮已禁用');
+    return;
+  }
+
+  if (!serial.isConnected) {
+    ui.setCommandStatus('串口未连接', 'warn');
+    ui.appendLog('warn', `无法发送 ${command}：串口未连接`);
+    return;
+  }
+
+  pendingCommands += 1;
+  ui.setCommandsBusy(true);
+  ui.setCommandStatus(`发送 ${command}…`, 'info');
+  ui.appendLog('tx', `→ ${command}`);
+
+  try {
+    const result = await commandQueue.send(command);
+
+    if (result.ok) {
+      ui.setCommandStatus(`${command} 成功`, 'ok');
+      ui.appendLog('ok', `${command} 成功：${result.message.raw}`);
+
+      // 启动扫频后立即查一次状态，拿到 target，进度条才能显示 N/61。
+      if (command === 'S') {
+        void sendCommand('?');
+      }
+    } else {
+      const raw = result.message === undefined ? '' : `（${result.message.raw}）`;
+      ui.setCommandStatus(`${command} 失败：${result.error}`, 'error');
+      ui.appendLog('error', `${command} 失败：${result.error}${raw}`);
+    }
+  } catch (error) {
+    const message = describeError(error);
+    ui.setCommandStatus(`${command} 失败`, 'error');
+    ui.appendLog('error', `${command} 失败：${message}`);
+  } finally {
+    pendingCommands = Math.max(0, pendingCommands - 1);
+    ui.setCommandsBusy(pendingCommands > 0);
+  }
+}
+
+function downloadText(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
+
+function fileStamp(): string {
+  return new Date().toISOString().replace(/[:.]/gu, '-');
+}
+
+function getWaveformCsv(): string | null {
+  if (lastFrame === null) {
+    return null;
+  }
+
+  const analysis =
+    lastAnalysis ?? analyzeWaveform(lastFrame.samples, analysisConfig);
+  const lines = ['index,time_ms,ch1_code,ch2_code,ch1_mv,ch2_mv'];
+
+  for (let index = 0; index < lastFrame.samples.length; index += 1) {
+    const sample = lastFrame.samples[index];
+    const ch1Mv = analysis.ch1Volts[index] * 1000;
+    const ch2Mv = analysis.ch2Volts[index] * 1000;
+    lines.push(
+      [
+        index,
+        (index * 0.0025).toFixed(4),
+        sample.ch1,
+        sample.ch2,
+        ch1Mv.toFixed(3),
+        ch2Mv.toFixed(3),
+      ].join(','),
+    );
+  }
+
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+function getSweepExportData(): SweepExportData | null {
+  if (currentSweepPoints.length > 0) {
+    const analysis = analyzeSweep(currentSweepPoints);
+    return {
+      points: currentSweepPoints.slice(),
+      midGainDb: analysis.midGainDb,
+      cutoffHz: analysis.cutoffHz,
+      complete: false,
+    };
+  }
+
+  if (lastSweepResult !== null) {
+    return {
+      points: lastSweepResult.points.slice(),
+      midGainDb: lastSweepResult.midGainDb,
+      cutoffHz: lastSweepResult.cutoffHz,
+      complete: true,
+    };
+  }
+
+  return null;
+}
+
+function getSweepCsv(): string | null {
+  const data = getSweepExportData();
+  if (data === null) {
+    return null;
+  }
+
+  const lines = [
+    'freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg,host_gain_db,host_cutoff_hz',
+  ];
+
+  for (const point of data.points) {
+    const hostGainDb =
+      point.inputVppMv > 0 && Number.isFinite(point.outputVppMv)
+        ? 20 * Math.log10(point.outputVppMv / point.inputVppMv)
+        : 0;
+    lines.push(
+      [
+        point.freqHz,
+        point.inputVppMv,
+        point.outputVppMv,
+        point.gainDb,
+        point.phaseDeg,
+        Number.isFinite(hostGainDb) ? hostGainDb.toFixed(3) : '',
+        data.cutoffHz.toFixed(3),
+      ].join(','),
+    );
+  }
+
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+function handleExportWaveform(): void {
+  const csv = getWaveformCsv();
+  if (csv === null) {
+    ui.appendLog('warn', '没有波形数据可导出');
+    ui.setCommandStatus('没有波形数据', 'warn');
+    return;
+  }
+
+  const filename = `waveform-2019d-${fileStamp()}.csv`;
+  downloadText(filename, csv, 'text/csv;charset=utf-8');
+  ui.appendLog('ok', `已导出波形 CSV：${filename}`);
+  ui.setCommandStatus('波形 CSV 已导出', 'ok');
+}
+
+function handleExportSweep(): void {
+  const csv = getSweepCsv();
+  if (csv === null) {
+    ui.appendLog('warn', '没有扫频数据可导出');
+    ui.setCommandStatus('没有扫频数据', 'warn');
+    return;
+  }
+
+  const filename = `sweep-2019d-${fileStamp()}.csv`;
+  downloadText(filename, csv, 'text/csv;charset=utf-8');
+  ui.appendLog('ok', `已导出扫频 CSV：${filename}`);
+  ui.setCommandStatus('扫频 CSV 已导出', 'ok');
+}
+
+function handleExportSession(): void {
+  const sweep = getSweepExportData();
+  const snapshot = {
+    exportedAt: new Date().toISOString(),
+    demo: demoMode,
+    protocol: '2019D USB CDC',
+    config: {
+      vref: analysisConfig.vref,
+      frontendScale: analysisConfig.frontendScale,
+      fullScale: analysisConfig.fullScale ?? 4096,
+      samplesPerPeriod: analysisConfig.samplesPerPeriod ?? 400,
+      samplesPerFrame,
+    },
+    firmwareVersion,
+    deviceState: lastDeviceState,
+    counters: {
+      sampleLines: samplesReceived,
+      waveformFrames: waveformCount,
+      sweepPoints: sweep === null ? 0 : sweep.points.length,
+    },
+    waveform:
+      lastFrame === null
+        ? null
+        : {
+            seq: lastFrame.seq,
+            receivedAt: lastFrame.receivedAt,
+            samples: lastFrame.samples,
+            analysis: lastAnalysis,
+          },
+    sweep:
+      sweep === null
+        ? null
+        : {
+            points: sweep.points,
+            midGainDb: sweep.midGainDb,
+            cutoffHz: sweep.cutoffHz,
+            complete: sweep.complete,
+          },
+  };
+
+  const filename = `session-2019d-${fileStamp()}.json`;
+  downloadText(
+    filename,
+    JSON.stringify(snapshot, null, 2),
+    'application/json;charset=utf-8',
+  );
+  ui.appendLog('ok', `已导出会话 JSON：${filename}`);
+  ui.setCommandStatus('会话 JSON 已导出', 'ok');
+}
+
+const KEY_COMMANDS: Readonly<Record<string, Command | undefined>> = {
+  c: 'C',
+  s: 'S',
+  a: 'A',
+  '?': '?',
+  v: 'V',
+};
+
+function handleKeyDown(event: KeyboardEvent): void {
+  if (
+    event.defaultPrevented ||
+    event.repeat ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey
+  ) {
+    return;
+  }
+
+  const target = event.target;
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  ) {
+    return;
+  }
+
+  if (demoMode) {
+    return;
+  }
+
+  const command = KEY_COMMANDS[event.key.toLowerCase()];
+  if (command === undefined) {
+    return;
+  }
+
+  event.preventDefault();
+  void sendCommand(command);
+}
+
+function bindEvents(): void {
+  ui.connectButton.addEventListener('click', () => {
+    void handleConnectClick();
+  });
+  ui.connectOtherButton.addEventListener('click', () => {
+    void handleConnectOtherClick();
+  });
+  ui.disconnectButton.addEventListener('click', () => {
+    void handleDisconnectClick();
+  });
+  ui.demoToggle.addEventListener('change', () => {
+    void handleDemoToggle();
+  });
+
+  ui.cmdCButton.addEventListener('click', () => {
+    void sendCommand('C');
+  });
+  ui.cmdSButton.addEventListener('click', () => {
+    void sendCommand('S');
+  });
+  ui.cmdAButton.addEventListener('click', () => {
+    void sendCommand('A');
+  });
+  ui.cmdStatusButton.addEventListener('click', () => {
+    void sendCommand('?');
+  });
+  ui.cmdVersionButton.addEventListener('click', () => {
+    void sendCommand('V');
+  });
+
+  ui.vrefInput.addEventListener('change', handleVrefChange);
+  ui.frontendScaleInput.addEventListener('change', handleFrontendScaleChange);
+  ui.samplesPerFrameInput.addEventListener('change', handleSamplesPerFrameChange);
+
+  ui.clearLogButton.addEventListener('click', () => {
+    ui.clearLog();
+  });
+  ui.exportWaveformButton.addEventListener('click', handleExportWaveform);
+  ui.exportSweepButton.addEventListener('click', handleExportSweep);
+  ui.exportSessionButton.addEventListener('click', handleExportSession);
+
+  document.addEventListener('keydown', handleKeyDown);
+}
+
+function initialize(): void {
+  bindEvents();
+
+  const supported = SerialConnection.isSupported();
+  ui.setSupported(supported);
+
+  if (!supported) {
+    ui.setConnectionState('error', 'Web Serial 不可用');
+    ui.setCommandStatus('浏览器不支持 Web Serial', 'error');
+    ui.appendLog(
+      'error',
+      'Web Serial 不可用：请使用桌面版 Chrome / Edge，并通过 http://127.0.0.1 或 http://localhost 打开。',
+    );
+    ui.appendLog('info', '仍可打开“演示模式”查看合成数据并测试导出。');
+    return;
+  }
+
+  ui.setConnectionState('idle', '未连接');
+  ui.appendLog('info', 'Web Serial 可用，请连接 STM32 虚拟串口');
+  void refreshPorts();
+
+  navigator.serial.addEventListener('connect', () => {
+    void refreshPorts();
+  });
+  navigator.serial.addEventListener('disconnect', () => {
+    void refreshPorts();
+  });
+}
+
+initialize();

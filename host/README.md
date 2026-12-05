@@ -1,0 +1,95 @@
+# host/：浏览器上位机
+
+PC 端上位机，使用 **Node.js native TypeScript + 浏览器 Web Serial**：
+
+- Node 只做本地静态服务器，并把 `host/src/**/*.ts`、`host/web/**/*.ts` 按请求
+  去类型后作为 ES Module 返回；不接触串口。
+- 浏览器通过 Web Serial 直接打开板载 USB CDC（`0x0483:0x5740`），接收波形/扫频
+  数据并发送 `C/S/A/?/V` 控制命令。
+- 协议见 [docs/HOST-PROTOCOL.md](../docs/HOST-PROTOCOL.md)。
+
+## 环境
+
+- Node.js ≥ 22.13（`node:module.stripTypeScriptTypes` 从 22.13 起提供）
+- pnpm / npm / Vite+ 任一
+- Chrome / Edge 89+（Windows 优先）
+- STM32 Virtual COM Port 驱动（Windows 设备管理器能看到 COM 口即可）
+
+## 安装与启动
+
+在仓库根目录：
+
+```bash
+pnpm --dir host install
+pnpm --dir host start --open
+```
+
+或进入 `host/`：
+
+```bash
+pnpm install
+pnpm start --open
+```
+
+默认地址 `http://127.0.0.1:8080/`。可用参数：
+
+```text
+--port <端口>   默认 8080；0 表示随机端口
+--host <地址>   默认 127.0.0.1
+--open          启动后用系统浏览器打开
+--help, -h      帮助
+```
+
+Web Serial 要求安全上下文，`http://127.0.0.1` 和 `http://localhost` 满足要求。
+
+## 使用
+
+1. 浏览器打开 `http://127.0.0.1:8080/`。
+2. 点击“连接”，在 Web Serial 弹窗中选择 `STM32 Virtual ComPort`（或 `0x0483:0x5740`）。
+3. 可用按钮：
+   - 单次采集 `C`
+   - 启动扫频 `S`
+   - 中止 `A`
+   - 查询状态 `?`
+   - 查询版本 `V`
+4. 波形页显示 CH1/CH2 时域曲线和 Vpp/DC/相位；扫频页显示 Bode 曲线、中频增益和
+   −3 dB 截止频率。
+5. 没有硬件时可以打开“演示模式”，用内置合成数据检查图表和导出。
+
+## 开发
+
+```bash
+pnpm --dir host typecheck   # tsc --noEmit
+pnpm --dir host test        # node --test
+pnpm --dir host dev         # --watch 启动服务器
+```
+
+Native TypeScript 约束（见 `tsconfig.json`）：
+
+- 只用可擦除语法：不要用 `enum`、`namespace`、参数属性、装饰器。
+- 相对 import 必须带 `.ts` 扩展名。
+- 浏览器和 Node 测试共用 `src/core/`；核心不得 import Node 或 DOM API。
+- 浏览器端不能直接运行 TS，服务器用 `node:module.stripTypeScriptTypes()` 按请求
+  去类型；因此没有 esbuild/tsc 产物，也没有 `dist/`。
+
+## 目录
+
+```text
+host/
+├── src/core/       共享协议、拼帧、命令队列、波形/扫频分析（纯 TS）
+├── src/server.ts   Node 本地静态服务器
+├── src/shared/     默认参数
+├── web/            浏览器 UI、Web Serial、uPlot 图表
+└── test/           node:test 单元测试
+```
+
+## 故障排查
+
+- **没有弹出端口选择**：确认使用 Chrome/Edge，页面是 `http://127.0.0.1` / `localhost`，
+  不是 `file://`。
+- **看不到 COM 口**：安装 STM32 VCP 驱动，换 USB 线/口，检查设备管理器。
+- **打开失败 / 端口忙**：关闭 VOFA+、PuTTY、串口助手等占用同一 COM 口的程序。
+- **控制无响应**：确认固件已包含 `host_link`，并在连接后点一次 `V` / `?`；
+  超时 1 s 说明设备没有回 `@...`。
+- **Firefox / Safari**：不支持 Web Serial，请用 Chrome/Edge。
+- **Node 提示 ExperimentalWarning**：`stripTypeScriptTypes` 是实验 API，不影响功能。

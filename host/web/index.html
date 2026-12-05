@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>2019D 简易电路特性测试仪 · 上位机</title>
+    <link rel="icon" href="/web/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/vendor/uplot.css" />
+    <link rel="stylesheet" href="/web/style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <h1>2019D 简易电路特性测试仪</h1>
+          <p>STM32G474 · USB CDC 上位机</p>
+        </div>
+
+        <div class="connection-bar">
+          <span id="support-badge" class="badge" data-state="idle">检测 Web Serial…</span>
+          <span id="connection-dot" class="dot" data-state="idle" aria-hidden="true"></span>
+          <span id="connection-status" class="connection-text" aria-live="polite">未连接</span>
+          <select id="port-select" aria-label="串口选择" disabled>
+            <option value="prompt">STM32 虚拟串口（0483:5740）</option>
+          </select>
+          <button id="connect-button" class="primary" type="button" disabled>连接</button>
+          <button id="connect-other-button" type="button" disabled>其他串口…</button>
+          <button id="disconnect-button" type="button" disabled>断开</button>
+        </div>
+      </header>
+
+      <section id="support-banner" class="banner" hidden>
+        <strong>当前浏览器不支持 Web Serial</strong>
+        <p>
+          请使用桌面版 Chrome / Edge（89 及以上），并通过
+          <code>http://127.0.0.1</code> 或 <code>http://localhost</code> 打开本页。
+          Windows 下若设备管理器没有 COM 口，请安装 STM32 Virtual COM Port（VCP）驱动；
+          连接前关闭 VOFA+、PuTTY、串口助手等占用同一串口的程序。
+        </p>
+      </section>
+
+      <section class="panel config-panel">
+        <div class="config-fields">
+          <label class="field">
+            <span>VREF（V）</span>
+            <input
+              id="vref-input"
+              type="number"
+              inputmode="decimal"
+              min="0.1"
+              max="10"
+              step="0.01"
+              value="3.0"
+            />
+          </label>
+          <label class="field">
+            <span>前端系数</span>
+            <input
+              id="frontend-scale-input"
+              type="number"
+              inputmode="decimal"
+              min="0.01"
+              max="1000"
+              step="0.01"
+              value="1.0"
+            />
+          </label>
+          <label class="field">
+            <span>每帧点数</span>
+            <input
+              id="samples-per-frame-input"
+              type="number"
+              inputmode="numeric"
+              min="2"
+              max="20000"
+              step="1"
+              value="800"
+            />
+          </label>
+          <label class="field checkbox-field">
+            <input id="demo-toggle" type="checkbox" />
+            <span>演示模式</span>
+          </label>
+        </div>
+        <p class="hint">
+          电压换算：<code>V = code / 4096 × VREF × 前端系数</code>。前端为 10:1 衰减时前端系数填 10。
+        </p>
+      </section>
+
+      <section class="panel control-panel">
+        <div class="panel-head">
+          <h2>采集控制</h2>
+          <span id="firmware-version" class="meta">固件：—</span>
+        </div>
+
+        <div class="button-row">
+          <button id="cmd-c" class="command" type="button" disabled>
+            <span>单次采集</span><kbd>C</kbd>
+          </button>
+          <button id="cmd-s" class="command" type="button" disabled>
+            <span>启动扫频</span><kbd>S</kbd>
+          </button>
+          <button id="cmd-a" class="command danger" type="button" disabled>
+            <span>中止</span><kbd>A</kbd>
+          </button>
+          <button id="cmd-status" class="command" type="button" disabled>
+            <span>查询状态</span><kbd>?</kbd>
+          </button>
+          <button id="cmd-version" class="command" type="button" disabled>
+            <span>查询版本</span><kbd>V</kbd>
+          </button>
+        </div>
+
+        <div class="status-strip">
+          <span><span class="label">设备状态</span><strong id="device-state">未知</strong></span>
+          <span><span class="label">采样行</span><strong id="sample-count">0</strong></span>
+          <span><span class="label">波形帧</span><strong id="waveform-count">0</strong></span>
+          <span><span class="label">扫频点</span><strong id="sweep-count">0</strong></span>
+          <span id="command-status" class="command-status" data-level="info">等待连接</span>
+        </div>
+      </section>
+
+      <section class="charts">
+        <article class="panel chart-panel">
+          <div class="panel-head">
+            <h2>时域波形</h2>
+            <span id="waveform-meta" class="meta">—</span>
+          </div>
+          <div id="waveform-plot" class="plot"></div>
+        </article>
+
+        <article class="panel chart-panel">
+          <div class="panel-head">
+            <h2>扫频 Bode</h2>
+            <span id="sweep-meta" class="meta">—</span>
+          </div>
+          <div id="bode-plot" class="plot"></div>
+        </article>
+      </section>
+
+      <section class="cards">
+        <div class="card">
+          <span class="card-label">CH1 峰峰值</span>
+          <strong id="ch1-vpp">—</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">CH1 直流偏置</span>
+          <strong id="ch1-dc">—</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">CH2 峰峰值</span>
+          <strong id="ch2-vpp">—</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">CH2 直流偏置</span>
+          <strong id="ch2-dc">—</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">相位差</span>
+          <strong id="phase-diff">—</strong>
+        </div>
+        <div class="card accent">
+          <span class="card-label">扫频中频增益</span>
+          <strong id="sweep-mid-gain">—</strong>
+        </div>
+        <div class="card accent">
+          <span class="card-label">−3 dB 截止频率</span>
+          <strong id="sweep-cutoff">—</strong>
+        </div>
+        <div class="card accent">
+          <span class="card-label">扫频点数</span>
+          <strong id="sweep-points">—</strong>
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-head">
+          <h2>扫频频点</h2>
+          <span id="sweep-progress" class="meta">0 点</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>频率</th>
+                <th>输入 Vpp</th>
+                <th>输出 Vpp</th>
+                <th>增益</th>
+                <th>相位</th>
+              </tr>
+            </thead>
+            <tbody id="sweep-table-body">
+              <tr>
+                <td colspan="5" class="empty">暂无扫频数据</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="panel log-panel">
+          <div class="panel-head">
+            <h2>运行日志</h2>
+            <button id="clear-log" class="ghost" type="button">清空</button>
+          </div>
+          <div id="log" class="log" aria-live="polite"></div>
+        </div>
+
+        <div class="panel export-panel">
+          <h2>导出</h2>
+          <button id="export-waveform" type="button">波形 CSV</button>
+          <button id="export-sweep" type="button">扫频 CSV</button>
+          <button id="export-session" type="button">会话 JSON</button>
+          <p class="hint">导出在浏览器内用 Blob 完成，数据不会上传。</p>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          快捷键：<kbd>C</kbd> 单次采集 · <kbd>S</kbd> 扫频 · <kbd>A</kbd> 中止 ·
+          <kbd>?</kbd> 状态 · <kbd>V</kbd> 版本。Windows 推荐 Chrome / Edge；
+          STM32 虚拟串口需要 VCP 驱动，并关闭占用串口的其他程序。
+        </p>
+      </footer>
+    </div>
+
+    <script src="/vendor/uplot.js"></script>
+    <script type="module" src="/web/app.ts"></script>
+  </body>
+</html>
