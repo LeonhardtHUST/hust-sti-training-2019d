@@ -107,7 +107,7 @@ feat: 加了很多功能还顺手格式化全仓库     # 不原子
    继承 `-Werror`。不把业务代码放 `lib/`（未被 `#include` 的库不编译、且库源码
    不继承严格告警）；`Core/` 下仍只在 USER CODE 块内写用户代码。当前 `app/` 内是
    LCD 驱动、软件五的纯计算 `sweep_math` / `bode_fit` / `fault_diag`、
-   已启用的 `dds_board` 与 `board_control`。
+   `ui_text` 字体渲染与生成的字库、已启用的 `dds_board` 与 `board_control`。
 9. **行尾统一 LF**（`.gitattributes` 的 `* text=auto eol=lf`，`.editorconfig` 一致，
    `c/h/ioc/ini/json/md` 用 2 空格缩进）。CubeMX 仍可能把生成文件写成 CRLF；
    `text` 属性在 `add` / `status` / `diff` 时归一化，不要为 CubeMX 目录恢复 `eol=crlf`。

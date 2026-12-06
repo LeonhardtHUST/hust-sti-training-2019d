@@ -25,7 +25,12 @@ uart_stream
 
 ui
   LCD 呈现：初始化屏幕、显示数值/状态/Bode 页，不参与业务计算；
-  幅频拟合由纯 C 的 bode_fit 提供，ui 只负责把结果画成淡色曲线
+  幅频拟合由纯 C 的 bode_fit 提供，ui 只负责把结果画成淡色曲线；
+  文字经 ui_text 做子像素/灰度抗锯齿，曲线经帧缓冲 Wu 抗锯齿绘制
+
+ui_text
+  RGB565 画布上的 UTF-8 字形查找与 4-bit 子像素 alpha 混合；
+  不依赖 HAL，可在主机上把 ui_font_pack 渲染成 PPM 做 L2 预览
 
 key
   用户输入：扫描、去抖、产出事件，不直接调用业务模块
@@ -74,12 +79,13 @@ measurement ──► dds, acquisition, signal_analysis, sweep_math, board_contr
 dds_board ──► dds, xpulse.h（HAL 只出现在这一层）
 board_control ──► xpulse.h（HAL 只出现在这一层）
 host_link ──► uart_stream（只发控制应答）
-ui ──► signal_analysis, bode_fit, measurement（仅依赖结果结构体）
+ui ──► signal_analysis, bode_fit, measurement（仅依赖结果结构体）、ui_text
 uart_stream ──► measurement（仅依赖结果结构体，用于 CSV）
 signal_analysis ──► acquisition（仅依赖采样帧视图）
 sweep_math ──► 无
 bode_fit ──► 无
 fault_diag ──► 无
+ui_text ──► ui_font_pack（生成的字库表）
 
 PC 浏览器（Web Serial） ──► USB CDC ──► host_link / uart_stream
 ```

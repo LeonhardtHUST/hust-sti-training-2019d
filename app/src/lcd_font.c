@@ -24,6 +24,18 @@ const lcd_font lcd_fonts[] = { {
         .bytes  = 64,
         .type   = FONT_3216,
         .addr   = (const unsigned char*)ascii_3216,
+    }, {
+        .height = 12,
+        .width  = 6,
+        .bytes  = 0,
+        .type   = FONT_UI_MONO,
+        .addr   = (const unsigned char*)0,
+    }, {
+        .height = 12,
+        .width  = 12,
+        .bytes  = 0,
+        .type   = FONT_UI_TEXT,
+        .addr   = (const unsigned char*)0,
     },
 };
 

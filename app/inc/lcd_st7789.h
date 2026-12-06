@@ -18,6 +18,7 @@
 #ifndef LCD_ST7789_H
 #define LCD_ST7789_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "lcd_font.h"
@@ -82,6 +83,12 @@ typedef struct {
     uint16_t        *line_buffer;
     uint16_t        *frame_buffer;
     uint32_t         timeout;
+    bool             batch;       /*!< 批量绘制：暂不 flush */
+    bool             dirty;       /*!< 有未提交的像素 */
+    uint16_t         dirty_x0;
+    uint16_t         dirty_y0;
+    uint16_t         dirty_x1;
+    uint16_t         dirty_y1;
 } lcd;
 
 extern lcd_hw lcd_hw_0_96;
@@ -104,6 +111,19 @@ void lcd_fill(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uin
 void lcd_set_font(lcd *plcd, font_type type, uint16_t front_color, uint16_t back_color);
 void lcd_show_picture(lcd *plcd, uint16_t x, uint16_t y, uint16_t width, uint16_t height, const uint8_t *pic);
 void lcd_set_address(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2);
+
+/** @brief 绑定 RGB565 帧缓冲；NULL 恢复直写模式。 */
+void lcd_set_frame_buffer(lcd *plcd, uint16_t *buffer);
+
+/** @brief 批量绘制开始 / 结束；结束时只 flush 脏矩形。 */
+void lcd_begin_batch(lcd *plcd);
+void lcd_end_batch(lcd *plcd);
+
+/** @brief 立即提交脏矩形（帧缓冲模式）。 */
+void lcd_present(lcd *plcd);
+
+/** @brief 用 HarmonyOS 比例字体显示一行 UTF-8 文本。 */
+void lcd_show_text(lcd *plcd, uint16_t x, uint16_t y, const char *text);
 
 void lcd_write_reg_data(lcd_io *lcdio, int len, ...);
 #define NUMARGS(...) (sizeof((int[]){__VA_ARGS__}) / sizeof(int))

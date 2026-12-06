@@ -298,8 +298,8 @@ static void app_diag_report_result(const fault_diag_result_t *result)
   host_link_send_fault(&message);
 
   ui_fault_view_t view = {
-      .label = fault_diag_label(result->code),
-      .alt_label = fault_diag_label(result->runner_up),
+      .label = fault_diag_label_zh(result->code),
+      .alt_label = fault_diag_label_zh(result->runner_up),
       .confidence = result->confidence,
       .alt_confidence = result->runner_up_confidence,
       .rin_ohm = message.rin_ohm,

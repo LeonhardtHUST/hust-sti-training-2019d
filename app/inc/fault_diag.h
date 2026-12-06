@@ -134,8 +134,11 @@ bool fault_diag_run(const fault_diag_input_t *input,
 /** @brief 协议码（ASCII，大写，例如 "R1_OPEN"）；未知返回 "UNKNOWN"。 */
 const char *fault_diag_code(fault_code_t code);
 
-/** @brief TFT 用的短标签（ASCII，最多 16 字符），例如 "R1 OPEN"。 */
+/** @brief TFT 用的短标签（ASCII），例如 "R1 OPEN"。 */
 const char *fault_diag_label(fault_code_t code);
+
+/** @brief TFT 中文标签（UTF-8），例如 "R1 开路"。 */
+const char *fault_diag_label_zh(fault_code_t code);
 
 #ifdef __cplusplus
 }

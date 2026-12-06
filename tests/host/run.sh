@@ -42,6 +42,18 @@ echo "== test_bode_fit =="
     -lm -o "$BUILD/test_bode_fit"
 "$BUILD/test_bode_fit"
 
+echo "== test_ui_render =="
+"$CC" -std=c11 -Wall -Wextra -Werror -I"$ROOT/tests/host/stub" \
+    -I"$ROOT/Core/Inc" -I"$ROOT/app/inc" -c "$ROOT/app/src/lcd_core.c" \
+    -o "$BUILD/lcd_core.o"
+"$CC" -std=c11 -Wall -Wextra -Werror -I"$ROOT/tests/host/stub" \
+    -I"$ROOT/Core/Inc" -I"$ROOT/app/inc" \
+    "$ROOT/tests/host/test_ui_render.c" "$ROOT/Core/Src/ui.c" \
+    "$ROOT/app/src/lcd_font.c" "$ROOT/app/src/ui_text.c" \
+    "$ROOT/app/src/ui_font_pack.c" "$ROOT/app/src/bode_fit.c" \
+    "$BUILD/lcd_core.o" -lm -o "$BUILD/test_ui_render"
+"$BUILD/test_ui_render" "$BUILD"
+
 echo "== test_fault_diag =="
 "$CC" $CFLAGS "$ROOT/tests/host/test_fault_diag.c" "$ROOT/app/src/fault_diag.c" \
     -lm -o "$BUILD/test_fault_diag"

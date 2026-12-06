@@ -74,6 +74,12 @@ static const char *const s_labels[] = {
     "C3 OPEN", "C3 X2", "R2OPEN/R4SHORT", "UNCERTAIN",
 };
 
+static const char *const s_labels_zh[] = {
+    "未检出故障", "R1 开路", "R1 短路", "R2 开路", "R2 短路", "R3 开路",
+    "R3 短路", "R4 开路", "R4 短路", "C1 开路", "C2 开路", "C2 容量翻倍",
+    "C3 开路", "C3 容量翻倍", "R2 开路/R4 短路", "证据不足",
+};
+
 static bool finite_positive(float value)
 {
     return isfinite(value) && (value > 0.0f);
@@ -505,4 +511,12 @@ const char *fault_diag_label(fault_code_t code)
     const unsigned index = (unsigned)code;
     const unsigned count = (unsigned)(sizeof(s_labels) / sizeof(s_labels[0]));
     return (index < count) ? s_labels[index] : s_labels[FAULT_UNKNOWN];
+}
+
+const char *fault_diag_label_zh(fault_code_t code)
+{
+    const unsigned index = (unsigned)code;
+    const unsigned count =
+        (unsigned)(sizeof(s_labels_zh) / sizeof(s_labels_zh[0]));
+    return (index < count) ? s_labels_zh[index] : s_labels_zh[FAULT_UNKNOWN];
 }

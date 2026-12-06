@@ -20,8 +20,10 @@ typedef enum {
     FONT_1608,
     FONT_2412,
     FONT_3216,
-    FONT_MAX        = FONT_3216,
-    FONT_DEFAULT    = FONT_1608,
+    FONT_UI_MONO,   /*!< JetBrains Maple Mono 10 px，6 px 步进，混排中文 */
+    FONT_UI_TEXT,   /*!< HarmonyOS Sans SC 11 px，比例 Latin + 中文 */
+    FONT_MAX        = FONT_UI_TEXT,
+    FONT_DEFAULT    = FONT_UI_MONO,
 } font_type;
 
 typedef struct {

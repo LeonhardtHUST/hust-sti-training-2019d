@@ -10,10 +10,13 @@
  *          - 例程里未接入的 logo / picture 只保留画图函数，不依赖 picture.h。
  */
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "lcd_st7789.h"
+#include "ui_text.h"
 
 lcd_hw lcd_hw_0_96 = {
     .name   = "0.96 inch",
@@ -97,6 +100,13 @@ static const uint8_t lcd_cfg_address[][4][4] = {
      {LCD_1_80_ROW_OFFSET, LCD_1_80_ROW_OFFSET, LCD_1_80_COL_OFFSET, LCD_1_80_COL_OFFSET}},
 };
 
+/** @brief 测试/诊断钩子：生产环境为空，主机预览可覆盖以记录地址窗口。 */
+__attribute__((weak)) void lcd_address_hook(uint16_t x0, uint16_t y0,
+                                            uint16_t x1, uint16_t y1)
+{
+    (void)x0; (void)y0; (void)x1; (void)y1;
+}
+
 /**
  * @brief 设置起始 / 结束地址窗口。
  * @param x1,x2 列起始 / 结束地址
@@ -104,6 +114,7 @@ static const uint8_t lcd_cfg_address[][4][4] = {
  */
 void lcd_set_address(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2)
 {
+    lcd_address_hook(x1, y1, x2, y2);
     const uint8_t *offset = lcd_cfg_address[plcd->hw->type][plcd->hw->rotate];
 
     /* 列地址设置 */
@@ -439,10 +450,249 @@ void lcd_init_dev(lcd *plcd, lcd_type type, lcd_rotate rotate)
     plcd->hw->width  = width;
     plcd->hw->height = height;
     plcd->hw->rotate = rotate;
+    plcd->frame_buffer = NULL;
+    plcd->batch = false;
+    plcd->dirty = false;
     lcd_set_font(plcd, FONT_DEFAULT, GBLUE, BLACK);
 
     lcd_init_hw(plcd);
     lcd_clear(plcd, BLACK);
+}
+
+static uint16_t lcd_swap16(uint16_t value)
+{
+    return (uint16_t)((value << 8) | (value >> 8));
+}
+
+static void lcd_mark_dirty(lcd *plcd, int x0, int y0, int x1, int y1)
+{
+    if ((plcd->frame_buffer == NULL) || (plcd->hw == NULL)) {
+        return;
+    }
+    const int width = (int)plcd->hw->width;
+    const int height = (int)plcd->hw->height;
+    if (x0 < 0) {
+        x0 = 0;
+    }
+    if (y0 < 0) {
+        y0 = 0;
+    }
+    if (x1 >= width) {
+        x1 = width - 1;
+    }
+    if (y1 >= height) {
+        y1 = height - 1;
+    }
+    if ((x0 > x1) || (y0 > y1)) {
+        return;
+    }
+
+    if (!plcd->dirty) {
+        plcd->dirty = true;
+        plcd->dirty_x0 = (uint16_t)x0;
+        plcd->dirty_y0 = (uint16_t)y0;
+        plcd->dirty_x1 = (uint16_t)x1;
+        plcd->dirty_y1 = (uint16_t)y1;
+        return;
+    }
+    if ((uint16_t)x0 < plcd->dirty_x0) {
+        plcd->dirty_x0 = (uint16_t)x0;
+    }
+    if ((uint16_t)y0 < plcd->dirty_y0) {
+        plcd->dirty_y0 = (uint16_t)y0;
+    }
+    if ((uint16_t)x1 > plcd->dirty_x1) {
+        plcd->dirty_x1 = (uint16_t)x1;
+    }
+    if ((uint16_t)y1 > plcd->dirty_y1) {
+        plcd->dirty_y1 = (uint16_t)y1;
+    }
+}
+
+static void lcd_flush_rect(lcd *plcd, uint16_t x0, uint16_t y0,
+                           uint16_t x1, uint16_t y1)
+{
+    if ((plcd->frame_buffer == NULL) || (plcd->hw == NULL)) {
+        return;
+    }
+    const uint16_t width = (uint16_t)(x1 - x0 + 1U);
+    const uint16_t pitch = plcd->hw->width;
+    lcd_set_address(plcd, x0, y0, x1, y1);
+
+    if (plcd->line_buffer != NULL) {
+        for (uint16_t y = y0; y <= y1; y++) {
+            const uint16_t *source = &plcd->frame_buffer[(uint32_t)y * pitch + x0];
+            for (uint16_t x = 0U; x < width; x++) {
+                plcd->line_buffer[x] = lcd_swap16(source[x]);
+            }
+            lcd_write_bulk(plcd->io, (const uint8_t *)plcd->line_buffer,
+                           (uint32_t)width * 2U);
+        }
+        return;
+    }
+
+    for (uint16_t y = y0; y <= y1; y++) {
+        for (uint16_t x = x0; x <= x1; x++) {
+            lcd_write_halfword(plcd->io, plcd->frame_buffer[(uint32_t)y * pitch + x]);
+        }
+    }
+}
+
+static void lcd_clear_rect_native(lcd *plcd, int x0, int y0, int x1, int y1,
+                                  uint16_t color)
+{
+    if (plcd->frame_buffer == NULL) {
+        return;
+    }
+    if (x0 < 0) {
+        x0 = 0;
+    }
+    if (y0 < 0) {
+        y0 = 0;
+    }
+    if (x1 >= (int)plcd->hw->width) {
+        x1 = (int)plcd->hw->width - 1;
+    }
+    if (y1 >= (int)plcd->hw->height) {
+        y1 = (int)plcd->hw->height - 1;
+    }
+    if ((x0 > x1) || (y0 > y1)) {
+        return;
+    }
+    for (int y = y0; y <= y1; y++) {
+        uint16_t *row = &plcd->frame_buffer[(uint32_t)y * plcd->hw->width + x0];
+        for (int x = x0; x <= x1; x++) {
+            *row++ = color;
+        }
+    }
+    lcd_mark_dirty(plcd, x0, y0, x1, y1);
+}
+
+void lcd_set_frame_buffer(lcd *plcd, uint16_t *buffer)
+{
+    if (plcd == NULL) {
+        return;
+    }
+    plcd->frame_buffer = buffer;
+    plcd->batch = false;
+    plcd->dirty = false;
+    if (buffer != NULL) {
+        lcd_mark_dirty(plcd, 0, 0, (int)plcd->hw->width - 1,
+                       (int)plcd->hw->height - 1);
+    }
+}
+
+void lcd_begin_batch(lcd *plcd)
+{
+    if (plcd != NULL) {
+        plcd->batch = true;
+    }
+}
+
+void lcd_end_batch(lcd *plcd)
+{
+    if (plcd != NULL) {
+        plcd->batch = false;
+        lcd_present(plcd);
+    }
+}
+
+void lcd_present(lcd *plcd)
+{
+    if ((plcd == NULL) || (plcd->frame_buffer == NULL) || !plcd->dirty ||
+        plcd->batch) {
+        return;
+    }
+    lcd_flush_rect(plcd, plcd->dirty_x0, plcd->dirty_y0,
+                   plcd->dirty_x1, plcd->dirty_y1);
+    plcd->dirty = false;
+}
+
+static uint16_t lcd_blend565(uint16_t background, uint16_t foreground, uint8_t alpha)
+{
+    if (alpha == 0U) {
+        return background;
+    }
+    if (alpha == 255U) {
+        return foreground;
+    }
+    const int br = (background >> 11) & 0x1F;
+    const int bg = (background >> 5) & 0x3F;
+    const int bb = background & 0x1F;
+    const int fr = (foreground >> 11) & 0x1F;
+    const int fg = (foreground >> 5) & 0x3F;
+    const int fb = foreground & 0x1F;
+    const int r = br + ((fr - br) * (int)alpha) / 255;
+    const int g = bg + ((fg - bg) * (int)alpha) / 255;
+    const int b = bb + ((fb - bb) * (int)alpha) / 255;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+static void lcd_blend_pixel(lcd *plcd, int x, int y, uint16_t color, uint8_t alpha)
+{
+    if ((plcd->frame_buffer == NULL) || (alpha == 0U) ||
+        (x < 0) || (y < 0) || (x >= (int)plcd->hw->width) ||
+        (y >= (int)plcd->hw->height)) {
+        return;
+    }
+    const uint32_t index = (uint32_t)y * plcd->hw->width + (uint32_t)x;
+    plcd->frame_buffer[index] = lcd_blend565(plcd->frame_buffer[index], color, alpha);
+}
+
+static void lcd_plot_endpoint(lcd *plcd, bool steep, int x, int y,
+                              uint16_t color, uint8_t alpha)
+{
+    if (steep) {
+        lcd_blend_pixel(plcd, y, x, color, alpha);
+    } else {
+        lcd_blend_pixel(plcd, x, y, color, alpha);
+    }
+}
+
+/** @brief Xiaolin Wu 抗锯齿直线（帧缓冲模式）。 */
+static void lcd_draw_line_aa(lcd *plcd, int x0, int y0, int x1, int y1,
+                             uint16_t color)
+{
+    const bool steep = abs(y1 - y0) > abs(x1 - x0);
+    if (steep) {
+        int swap = x0; x0 = y0; y0 = swap;
+        swap = x1; x1 = y1; y1 = swap;
+    }
+    if (x0 > x1) {
+        int swap = x0; x0 = x1; x1 = swap;
+        swap = y0; y0 = y1; y1 = swap;
+    }
+
+    const int dx = x1 - x0;
+    const float gradient = (dx == 0) ? 1.0f : (float)(y1 - y0) / (float)dx;
+    const float y_start = (float)y0;
+
+    int xpxl1 = x0;
+    int ypxl1 = (int)floorf(y_start);
+    const float frac1 = y_start - (float)ypxl1;
+    const uint8_t a1 = (uint8_t)((1.0f - frac1) * 255.0f + 0.5f);
+    const uint8_t a2 = (uint8_t)(frac1 * 255.0f + 0.5f);
+    lcd_plot_endpoint(plcd, steep, xpxl1, ypxl1, color, a1);
+    lcd_plot_endpoint(plcd, steep, xpxl1, ypxl1 + 1, color, a2);
+
+    float intery = y_start + gradient;
+    for (int x = xpxl1 + 1; x < x1; x++) {
+        const int y = (int)floorf(intery);
+        const float frac = intery - (float)y;
+        const uint8_t alpha_low = (uint8_t)((1.0f - frac) * 255.0f + 0.5f);
+        const uint8_t alpha_high = (uint8_t)(frac * 255.0f + 0.5f);
+        lcd_plot_endpoint(plcd, steep, x, y, color, alpha_low);
+        lcd_plot_endpoint(plcd, steep, x, y + 1, color, alpha_high);
+        intery += gradient;
+    }
+
+    int xpxl2 = x1;
+    int ypxl2 = (int)floorf((float)y1);
+    const float frac2 = (float)y1 - (float)ypxl2;
+    const uint8_t a3 = (uint8_t)((1.0f - frac2) * 255.0f + 0.5f);
+    const uint8_t a4 = (uint8_t)(frac2 * 255.0f + 0.5f);
+    lcd_plot_endpoint(plcd, steep, xpxl2, ypxl2, color, a3);
+    lcd_plot_endpoint(plcd, steep, xpxl2, ypxl2 + 1, color, a4);
 }
 
 void lcd_clear(lcd *plcd, uint16_t color)
@@ -452,23 +702,46 @@ void lcd_clear(lcd *plcd, uint16_t color)
 
 void lcd_draw_point(lcd *plcd, uint16_t x, uint16_t y, uint16_t color)
 {
+    if (plcd->frame_buffer != NULL) {
+        if ((x >= plcd->hw->width) || (y >= plcd->hw->height)) {
+            return;
+        }
+        plcd->frame_buffer[(uint32_t)y * plcd->hw->width + x] = color;
+        lcd_mark_dirty(plcd, x, y, x, y);
+        lcd_present(plcd);
+        return;
+    }
     lcd_set_address(plcd, x, y, x, y);
     lcd_write_halfword(plcd->io, color);
 }
 
 void lcd_fill(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color)
 {
-    uint16_t width;
-    uint16_t height;
-
     if ((x2 < x1) || (y2 < y1)) {
         return;
     }
+    if (x2 >= plcd->hw->width) {
+        x2 = (uint16_t)(plcd->hw->width - 1U);
+    }
+    if (y2 >= plcd->hw->height) {
+        y2 = (uint16_t)(plcd->hw->height - 1U);
+    }
 
-    width  = (uint16_t)(x2 - x1 + 1U);
-    height = (uint16_t)(y2 - y1 + 1U);
+    if (plcd->frame_buffer != NULL) {
+        for (uint16_t y = y1; y <= y2; y++) {
+            uint16_t *row = &plcd->frame_buffer[(uint32_t)y * plcd->hw->width + x1];
+            for (uint16_t x = x1; x <= x2; x++) {
+                *row++ = color;
+            }
+        }
+        lcd_mark_dirty(plcd, x1, y1, x2, y2);
+        lcd_present(plcd);
+        return;
+    }
 
-    color = (uint16_t)((color << 8) | (color >> 8));
+    const uint16_t width = (uint16_t)(x2 - x1 + 1U);
+    const uint16_t height = (uint16_t)(y2 - y1 + 1U);
+    color = lcd_swap16(color);
 
     if (plcd->line_buffer == NULL) {
         for (uint16_t i = 0; i < height; i++) {
@@ -492,6 +765,17 @@ void lcd_fill(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uin
 /* x1, y1: 起点坐标；x2, y2: 终点坐标 */
 void lcd_draw_line(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color)
 {
+    if (plcd->frame_buffer != NULL) {
+        lcd_draw_line_aa(plcd, (int)x1, (int)y1, (int)x2, (int)y2, color);
+        const int min_x = ((int)x1 < (int)x2) ? (int)x1 : (int)x2;
+        const int max_x = ((int)x1 > (int)x2) ? (int)x1 : (int)x2;
+        const int min_y = ((int)y1 < (int)y2) ? (int)y1 : (int)y2;
+        const int max_y = ((int)y1 > (int)y2) ? (int)y1 : (int)y2;
+        lcd_mark_dirty(plcd, min_x, min_y, max_x + 1, max_y + 1);
+        lcd_present(plcd);
+        return;
+    }
+
     int xerr = 0;
     int yerr = 0;
     int delta_x;
@@ -559,9 +843,38 @@ void lcd_set_font(lcd *plcd, font_type type, uint16_t front_color, uint16_t back
     plcd->font.back_color  = back_color;
 }
 
-/* 在指定位置显示一个字符 */
+static bool lcd_font_is_ui(font_type type)
+{
+    return (type == FONT_UI_MONO) || (type == FONT_UI_TEXT);
+}
+
+static const ui_font_face_t *lcd_face_for_font(const lcd *plcd)
+{
+    return (plcd->font.type == FONT_UI_TEXT) ? &ui_font_text : NULL;
+}
+
+/* 在指定位置显示一个字符（ASCII；中文请用 lcd_show_string / lcd_show_text） */
 void lcd_show_char(lcd *plcd, uint16_t x, uint16_t y, uint16_t chr)
 {
+    if (lcd_font_is_ui(plcd->font.type)) {
+        if (plcd->frame_buffer == NULL) {
+            return;
+        }
+        char text[2] = {(char)((chr < 0x20U || chr > 0x7EU) ? ' ' : chr), '\0'};
+        const ui_font_face_t *face = lcd_face_for_font(plcd);
+        const uint16_t width = ui_text_width(text, face);
+        lcd_clear_rect_native(plcd, (int)x, (int)y,
+                              (int)x + (int)width - 1,
+                              (int)y + plcd->font.height - 1,
+                              plcd->font.back_color);
+        (void)ui_text_draw(plcd->frame_buffer, plcd->hw->width, plcd->hw->height,
+                           (int)x, (int)y, text, face, plcd->font.front_color, (UI_TEXT_SUBPIXEL != 0));
+        lcd_mark_dirty(plcd, x, y, (int)x + (int)width - 1,
+                       (int)y + plcd->font.height - 1);
+        lcd_present(plcd);
+        return;
+    }
+
     uint8_t width = 0;
 
     if ((chr < (uint16_t)' ') || (chr > (uint16_t)'~')) {
@@ -571,6 +884,38 @@ void lcd_show_char(lcd *plcd, uint16_t x, uint16_t y, uint16_t chr)
 
     if ((x > (uint16_t)(plcd->hw->width - plcd->font.width)) ||
         (y > (uint16_t)(plcd->hw->height - plcd->font.height))) {
+        return;
+    }
+
+    if (plcd->frame_buffer != NULL) {
+        const uint16_t pitch = plcd->hw->width;
+        const uint16_t bytes_per_row = (uint16_t)((plcd->font.width + 7U) / 8U);
+        uint16_t column = 0U;
+        uint16_t row = 0U;
+        for (uint16_t idx = 0; idx < plcd->font.bytes; idx++) {
+            uint8_t data = plcd->font.addr[chr * plcd->font.bytes + idx];
+            for (int pixel = 0; pixel < 8; pixel++) {
+                const uint16_t px = (uint16_t)(x + column);
+                const uint16_t py = (uint16_t)(y + row);
+                if ((px < plcd->hw->width) && (py < plcd->hw->height)) {
+                    plcd->frame_buffer[(uint32_t)py * pitch + px] =
+                        ((data & 0x01U) != 0U) ? plcd->font.front_color
+                                              : plcd->font.back_color;
+                }
+                data = (uint8_t)(data >> 1);
+                column++;
+                if (column == plcd->font.width) {
+                    column = 0U;
+                    break;
+                }
+            }
+            if ((uint16_t)(idx + 1U) % bytes_per_row == 0U) {
+                row++;
+            }
+        }
+        lcd_mark_dirty(plcd, x, y, (int)x + plcd->font.width - 1,
+                       (int)y + plcd->font.height - 1);
+        lcd_present(plcd);
         return;
     }
 
@@ -596,9 +941,31 @@ void lcd_show_char(lcd *plcd, uint16_t x, uint16_t y, uint16_t chr)
     }
 }
 
-/* p: 字符串起始地址 */
+/* p: UTF-8 字符串起始地址；ASCII 用等宽字体，中文用 HarmonyOS */
 void lcd_show_string(lcd *plcd, uint16_t x, uint16_t y, const char *p)
 {
+    if (p == NULL) {
+        return;
+    }
+
+    if (lcd_font_is_ui(plcd->font.type)) {
+        if ((plcd->frame_buffer == NULL) || (y >= plcd->hw->height)) {
+            return;
+        }
+        const ui_font_face_t *face = lcd_face_for_font(plcd);
+        const uint16_t width = ui_text_width(p, face);
+        lcd_clear_rect_native(plcd, (int)x, (int)y,
+                              (int)x + (int)width - 1,
+                              (int)y + plcd->font.height - 1,
+                              plcd->font.back_color);
+        (void)ui_text_draw(plcd->frame_buffer, plcd->hw->width, plcd->hw->height,
+                           (int)x, (int)y, p, face, plcd->font.front_color, (UI_TEXT_SUBPIXEL != 0));
+        lcd_mark_dirty(plcd, x, y, (int)x + (int)width - 1,
+                       (int)y + plcd->font.height - 1);
+        lcd_present(plcd);
+        return;
+    }
+
     while (*p != '\0') {
         if (x > (uint16_t)(plcd->hw->width - plcd->font.width)) {
             x = 0;
@@ -609,6 +976,24 @@ void lcd_show_string(lcd *plcd, uint16_t x, uint16_t y, const char *p)
         p++;
         x = (uint16_t)(x + plcd->font.width);
     }
+}
+
+void lcd_show_text(lcd *plcd, uint16_t x, uint16_t y, const char *text)
+{
+    if ((plcd == NULL) || (text == NULL) || (plcd->frame_buffer == NULL)) {
+        return;
+    }
+    const uint16_t width = ui_text_width(text, &ui_font_text);
+    lcd_clear_rect_native(plcd, (int)x, (int)y,
+                          (int)x + (int)width - 1,
+                          (int)y + ui_font_text.height - 1,
+                          plcd->font.back_color);
+    (void)ui_text_draw(plcd->frame_buffer, plcd->hw->width, plcd->hw->height,
+                       (int)x, (int)y, text, &ui_font_text,
+                       plcd->font.front_color, (UI_TEXT_SUBPIXEL != 0));
+    lcd_mark_dirty(plcd, x, y, (int)x + (int)width - 1,
+                   (int)y + ui_font_text.height - 1);
+    lcd_present(plcd);
 }
 
 void lcd_print(lcd *plcd, uint16_t x, uint16_t y, const char *fmt, ...)
@@ -630,6 +1015,23 @@ void lcd_print(lcd *plcd, uint16_t x, uint16_t y, const char *fmt, ...)
 void lcd_show_picture(lcd *plcd, uint16_t x, uint16_t y, uint16_t width, uint16_t height,
                       const uint8_t *pic)
 {
+    if (plcd->frame_buffer != NULL) {
+        const uint16_t *source = (const uint16_t *)pic;
+        for (uint16_t row = 0U; row < height; row++) {
+            for (uint16_t col = 0U; col < width; col++) {
+                const uint16_t px = (uint16_t)(x + col);
+                const uint16_t py = (uint16_t)(y + row);
+                if ((px < plcd->hw->width) && (py < plcd->hw->height)) {
+                    plcd->frame_buffer[(uint32_t)py * plcd->hw->width + px] =
+                        source[(uint32_t)row * width + col];
+                }
+            }
+        }
+        lcd_mark_dirty(plcd, x, y, (int)x + (int)width - 1,
+                       (int)y + (int)height - 1);
+        lcd_present(plcd);
+        return;
+    }
     lcd_set_address(plcd, x, y, (uint16_t)(x + width - 1U), (uint16_t)(y + height - 1U));
     lcd_write_bulk(plcd->io, pic, (uint32_t)width * (uint32_t)height * 2U);
 }
