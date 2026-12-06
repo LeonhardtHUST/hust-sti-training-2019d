@@ -351,6 +351,12 @@ static void lcd_config_reg_1_80(lcd *plcd)
                    0x2E, 0x2E, 0x37, 0x3F, 0x00, 0x00, 0x02, 0x10);
 
     lcd_config_reg(plcd->io, 0x13); /* normal display mode */
+
+    /* 1.8 寸面板 160 行：显式把滚动区设回整屏、起始行清零，
+     * 避免上电残留的 VSCSAD 让画面循环移位。 */
+    lcd_config_reg(plcd->io, 0x33, 0x00, 0xA0, 0x00); /* VSCRDEF: 0 + 160 + 0 */
+    lcd_config_reg(plcd->io, 0x37, 0x00);             /* VSCSAD = 0 */
+
     lcd_config_reg(plcd->io, 0x29); /* display on */
     lcd_delay(100);
 }

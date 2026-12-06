@@ -112,7 +112,8 @@ DMA 传输完成 (1600 个结果) ──► 采集完成标志
 - [x] 配置 DMA：DMA1_Channel1，ADC1 请求，半字宽度，NORMAL 模式，传输 1600 个半字
 - [x] 配置 UART 输出通道：改用板载 USB-C 的 CDC 虚拟串口（PA11/PA12，48 MHz 由
       HSI48 + CRS 提供），不占用额外 USB-TTL
-- [x] 配置 LCD：SPI2 单向主机（PB13 SCK / PB15 MOSI，10.625 MBits/s），
+- [x] 配置 LCD：SPI2 单向主机（PB13 SCK / PB15 MOSI，SPI mode 0，
+      5.3125 MBits/s，适配 2.54 飞线），
       PA5=RST、PA6=BLK、PA7=CS、PB14=DC，1.8 寸 128×160 TFT（横屏 160×128，
       默认 ST7735S；若模组为 ST7789 用 `-DLCD_1_80_CONTROLLER=7789`，
       颜色反相/红蓝互换用 `-DLCD_1_80_INVERT=1` / `-DLCD_1_80_BGR=1`）。
