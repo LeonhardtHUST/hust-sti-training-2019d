@@ -3,14 +3,16 @@
  * @brief   LCD 呈现：1.8 寸 128x160 TFT（横屏 160x128、SPI2）上的结果与状态。
  *
  * 版式（横屏 160x128，8x16 ASCII 字模，20 字符 x 8 行）：
- *     y=0    留空（1.8 寸模组顶部被边框遮住，不画标题）
- *     y=16   副标题 "SIGNAL ANALYSER"
- *     y=32   CH1 VPP: xxxx mV
- *     y=48   CH2 VPP: xxxx mV
- *     y=64   CH1  DC: xxxx mV
- *     y=80   CH2  DC: xxxx mV
- *     y=96   PHASE  : xxx.x deg
- *     y=112  状态行（KEY1 提示 / ui_show_text）
+ *     y=8    副标题 "SIGNAL ANALYSER"
+ *     y=24   CH1 VPP: xxxx mV
+ *     y=40   CH2 VPP: xxxx mV
+ *     y=56   CH1  DC: xxxx mV
+ *     y=72   CH2  DC: xxxx mV
+ *     y=88   PHASE  : xxx.x deg
+ *     y=104  状态行（KEY1 提示 / ui_show_text）
+ *
+ * 1.8 寸模组顶部约 8 px 被边框/可见区吃掉，所以整组内容从 y=8 起画；
+ * 删掉标题后剩下的行整体上移一行，底部留 16 px 空白。
  *
  * 单位换算只在本文件发生：sa_result 的电压单位是 V，屏幕按 mV 显示（整数）。
  * 数值区在每次刷新前整块清黑，避免长短行切换时残留旧字符。
@@ -48,12 +50,12 @@ static bool s_ready;
 
 /** @brief 版式常量：数值行起点与行距。 */
 #define UI_VALUE_X      0U
-#define UI_VALUE_Y0     32U
+#define UI_VALUE_Y0     24U
 #define UI_VALUE_DY     16U
-#define UI_STATUS_Y     112U
+#define UI_STATUS_Y     104U
 #define UI_VALUE_LAST_Y (UI_STATUS_Y - 1U)
 
-/** @brief 清空 y=32..111 的数值区，避免短行覆盖长行后留下残字。 */
+/** @brief 清空 y=24..103 的数值区，避免短行覆盖长行后留下残字。 */
 static void ui_clear_values(void)
 {
     lcd_fill(&s_lcd, 0U, UI_VALUE_Y0, (uint16_t)(s_lcd.hw->width - 1U), UI_VALUE_LAST_Y,
@@ -101,9 +103,9 @@ void ui_init(void)
 {
     lcd_init_dev(&s_lcd, LCD_1_80_INCH, LCD_ROTATE_90);
 
-    /* y=0 留空：1.8 寸模组上边框会遮住第一行，标题不再画。 */
+    /* 顶部约 8 px 被边框遮住：从 y=8 起画，第一行不切字。 */
     lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, 16U, "SIGNAL ANALYSER");
+    lcd_print(&s_lcd, UI_VALUE_X, 8U, "SIGNAL ANALYSER");
 
     lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "KEY1: SHORT/LONG");
