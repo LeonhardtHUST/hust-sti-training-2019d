@@ -158,7 +158,8 @@ static void build_curve(const fault_matrix_case_t *test, measurement_point_t *po
             high_drop = test->view.hf_droop_db * clampf_local(t, 0.0f, 1.6f);
         }
         const float gain = test->view.gain_mid_db - low_drop - high_drop +
-                           0.12f * sinf((float)i * 1.7f);
+                           1.50f * sinf((float)i * 2.1f) +
+                           0.45f * cosf((float)i * 0.9f);
         points[i].freq_hz = (uint32_t)(f + 0.5f);
         points[i].input_vpp = 0.005f;
         points[i].output_vpp = 0.005f * powf(10.0f, gain / 20.0f);
@@ -174,7 +175,7 @@ static void clear_capture(void)
     }
 }
 
-static void render_case_pages(const char *dir, unsigned index,
+static bool render_case_pages(const char *dir, unsigned index,
                               const fault_matrix_case_t *test)
 {
     char path[512];
@@ -193,22 +194,32 @@ static void render_case_pages(const char *dir, unsigned index,
     ui_show_result(&result);
     (void)snprintf(path, sizeof(path), "%s/result/%02u-%s.ppm", dir, index,
                    test->code);
-    (void)dump(path);
+    const unsigned result_pixels = dump(path);
 
     measurement_point_t points[31];
     build_curve(test, points);
     clear_capture();
-    (void)ui_show_sweep_bode(points, 31U, test->view.gain_mid_db,
-                             test->f_high_hz);
+    if (!ui_show_sweep_bode(points, 31U, test->view.gain_mid_db,
+                            test->f_high_hz)) {
+        /* 与固件主循环一致：有效点不足时回退到摘要页，而不是留黑屏。 */
+        ui_show_sweep_summary(test->view.gain_mid_db, test->f_high_hz, 31U);
+    }
     (void)snprintf(path, sizeof(path), "%s/bode/%02u-%s.ppm", dir, index,
                    test->code);
-    (void)dump(path);
+    const unsigned bode_pixels = dump(path);
 
     clear_capture();
     ui_show_sweep_summary(test->view.gain_mid_db, test->f_high_hz, 31U);
     (void)snprintf(path, sizeof(path), "%s/summary/%02u-%s.ppm", dir, index,
                    test->code);
-    (void)dump(path);
+    const unsigned summary_pixels = dump(path);
+    if ((result_pixels < 1000U) || (bode_pixels < 1000U) ||
+        (summary_pixels < 1000U)) {
+        printf("FAIL ui matrix %s: result=%u bode=%u summary=%u\n", test->code,
+               result_pixels, bode_pixels, summary_pixels);
+        return false;
+    }
+    return true;
 }
 
 static void render_shared_pages(const char *dir)
@@ -228,6 +239,15 @@ static void render_shared_pages(const char *dir)
     clear_capture();
     ui_show_click_test(450U, 320U, true, true, 2U);
     (void)snprintf(path, sizeof(path), "%s/shared/02-click.ppm", dir);
+    (void)dump(path);
+
+    measurement_point_t bode_points[31];
+    build_curve(&s_fault_matrix[0], bode_points);
+    clear_capture();
+    (void)ui_show_sweep_bode(bode_points, 31U, s_fault_matrix[0].view.gain_mid_db,
+                             s_fault_matrix[0].f_high_hz);
+    ui_bode_toggle_highlight();
+    (void)snprintf(path, sizeof(path), "%s/shared/03-bode-fit.ppm", dir);
     (void)dump(path);
 
     clear_capture();
@@ -272,7 +292,9 @@ static int render_ui_matrix(const char *dir)
     for (unsigned index = 0U;
          index < (unsigned)(sizeof(s_fault_matrix) / sizeof(s_fault_matrix[0]));
          index++) {
-        render_case_pages(dir, index, &s_fault_matrix[index]);
+        if (!render_case_pages(dir, index, &s_fault_matrix[index])) {
+            return 1;
+        }
     }
     render_shared_pages(dir);
     printf("ui matrix: %u cases x 3 pages + shared pages\n",

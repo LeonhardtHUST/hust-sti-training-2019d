@@ -103,7 +103,7 @@ static float    s_bode_cutoff_hz;
 #define UI_BODE_COLOR_RAW_HL   GREEN
 #define UI_BODE_COLOR_RAW_DIM  0x05E0U /* 约 37% 亮度绿，保留走向但不抢眼 */
 #define UI_BODE_COLOR_FIT_HL   LIGHTBLUE
-#define UI_BODE_COLOR_FIT_DIM  GRAYBLUE
+#define UI_BODE_COLOR_FIT_DIM  0x4D7FU /* 暗青蓝，和绿色原始线/蓝色阈值线区分 */
 
 /** @brief 正常页面的顶部副标题；Bode / 错误页会用自己的标题覆盖。 */
 static void ui_draw_header(void)

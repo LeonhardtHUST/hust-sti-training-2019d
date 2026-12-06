@@ -45,7 +45,7 @@ done
 montage \
     -background '#0b1424' -fill '#e2e8f0' -font DejaVu-Sans -pointsize 11 \
     -label '%t' "$OUT/shared"/*.png \
-    -tile 4x2 -geometry 160x128+8+8 \
+    -tile 3x3 -geometry 160x128+8+8 \
     "$OUT/shared-pages.png"
 
 echo "wrote $OUT/result-matrix.png, bode-matrix.png, summary-matrix.png, shared-pages.png"
