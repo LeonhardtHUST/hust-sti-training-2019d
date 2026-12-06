@@ -51,6 +51,16 @@ typedef enum {
 #endif
 #define LCD_1_80_MADCTL(value) ((uint8_t)((value) | (LCD_1_80_BGR ? 0x08U : 0x00U)))
 
+/* 1.8 寸 128x160 面板的可见区相对 132x162 GRAM 有偏移。
+ * 本模组实测：源极列偏移 2、栅极行偏移 1；横屏时 x 用行偏移、
+ * y 用列偏移。若换模组后左/右/下边缘出现彩线或切字，微调这两个值。 */
+#ifndef LCD_1_80_COL_OFFSET
+#define LCD_1_80_COL_OFFSET 2
+#endif
+#ifndef LCD_1_80_ROW_OFFSET
+#define LCD_1_80_ROW_OFFSET 1
+#endif
+
 typedef enum {
     LCD_ROTATE_0 = 0,
     LCD_ROTATE_180,

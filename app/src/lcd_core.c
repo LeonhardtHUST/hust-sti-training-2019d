@@ -89,9 +89,12 @@ static const uint8_t lcd_cfg_address[][4][4] = {
     {{34, 34, 0, 0}, {34, 34, 0, 0}, {0, 0, 34, 34}, {0, 0, 34, 34}},
     /* 2.00 inch */
     {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
-    /* 1.80 inch：128x160 面板按 0 偏移寻址；若模组是 132x162 GRAM
-     * 的 1.44 寸玻璃，需要在这里补 (2,1) 偏移。 */
-    {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+    /* 1.80 inch：128x160 面板的可见区在 132x162 GRAM 内偏移。
+     * 竖屏为 (列 2, 行 1)；横屏 90/270 交换成 (行 1, 列 2)。 */
+    {{LCD_1_80_COL_OFFSET, LCD_1_80_COL_OFFSET, LCD_1_80_ROW_OFFSET, LCD_1_80_ROW_OFFSET},
+     {LCD_1_80_COL_OFFSET, LCD_1_80_COL_OFFSET, LCD_1_80_ROW_OFFSET, LCD_1_80_ROW_OFFSET},
+     {LCD_1_80_ROW_OFFSET, LCD_1_80_ROW_OFFSET, LCD_1_80_COL_OFFSET, LCD_1_80_COL_OFFSET},
+     {LCD_1_80_ROW_OFFSET, LCD_1_80_ROW_OFFSET, LCD_1_80_COL_OFFSET, LCD_1_80_COL_OFFSET}},
 };
 
 /**
