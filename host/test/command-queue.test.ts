@@ -42,20 +42,85 @@ test('CommandQueue: C 发送后由 @OK 消费', async () => {
   assert.equal(result.message.kind, 'ok');
 });
 
+test('CommandQueue: R/O 发送后由对应 @OK 消费', async () => {
+  const transport = new FakeTransport();
+  const queue = new CommandQueue(transport);
+
+  const rinPending = queue.send('R');
+  assert.deepEqual(transport.written, ['R\n']);
+  assert.equal(queue.handleLine('@OK O'), false);
+  assert.equal(queue.handleLine('@OK R'), true);
+  const rin = expectSuccess(await rinPending);
+  assert.equal(rin.command, 'R');
+  assert.equal(rin.message.kind, 'ok');
+
+  const routPending = queue.send('O');
+  assert.deepEqual(transport.written, ['R\n', 'O\n']);
+  assert.equal(queue.handleLine('@OK O'), true);
+  const rout = expectSuccess(await routPending);
+  assert.equal(rout.command, 'O');
+  assert.equal(rout.message.kind, 'ok');
+});
+
+test('CommandQueue: 电阻测量的 @ERR RIN/ROUT 转为失败', async () => {
+  const transport = new FakeTransport();
+  const queue = new CommandQueue(transport);
+
+  const rinPending = queue.send('R');
+  assert.equal(queue.handleLine('@ERR RIN'), true);
+  const rin = expectFailure(await rinPending);
+  assert.equal(rin.error, 'RIN');
+
+  const routPending = queue.send('O');
+  assert.equal(queue.handleLine('@ERR ROUT'), true);
+  const rout = expectFailure(await routPending);
+  assert.equal(rout.error, 'ROUT');
+});
+
 test('CommandQueue: ? 等待 @STATUS', async () => {
   const transport = new FakeTransport();
   const queue = new CommandQueue(transport);
 
   const pending = queue.send('?');
-  assert.equal(queue.handleLine('@STATUS state=RUN,points=7,target=61,cutoff_hz=2500'), true);
+  assert.equal(
+    queue.handleLine(
+      '@STATUS state=RUN,mode=SWEEP,points=7,target=61,cutoff_hz=2500,rin_ohm=0,rout_ohm=0',
+    ),
+    true,
+  );
 
   const result = expectSuccess(await pending);
   assert.equal(result.message.kind, 'status');
   if (result.message.kind === 'status') {
     assert.equal(result.message.state, 'RUN');
+    assert.equal(result.message.mode, 'SWEEP');
     assert.equal(result.message.points, 7);
     assert.equal(result.message.target, 61);
     assert.equal(result.message.cutoffHz, 2500);
+    assert.equal(result.message.rinOhm, 0);
+    assert.equal(result.message.routOhm, 0);
+  }
+});
+
+test('CommandQueue: ? 等待 @STATUS 并解析电阻字段', async () => {
+  const transport = new FakeTransport();
+  const queue = new CommandQueue(transport);
+
+  const pending = queue.send('?');
+  assert.equal(
+    queue.handleLine(
+      '@STATUS state=REPORT,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=2820',
+    ),
+    true,
+  );
+
+  const result = expectSuccess(await pending);
+  assert.equal(result.message.kind, 'status');
+  if (result.message.kind === 'status') {
+    assert.equal(result.message.state, 'REPORT');
+    assert.equal(result.message.mode, 'RIN');
+    assert.equal(result.message.rinOhm, 2060);
+    assert.equal(result.message.routOhm, 2820);
   }
 });
 

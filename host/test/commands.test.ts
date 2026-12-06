@@ -6,6 +6,8 @@ import { encodeCommand, parseControlLine } from '../src/core/index.ts';
 test('encodeCommand: 每条命令一行', () => {
   assert.equal(encodeCommand('C'), 'C\n');
   assert.equal(encodeCommand('S'), 'S\n');
+  assert.equal(encodeCommand('R'), 'R\n');
+  assert.equal(encodeCommand('O'), 'O\n');
   assert.equal(encodeCommand('A'), 'A\n');
   assert.equal(encodeCommand('?'), '?\n');
   assert.equal(encodeCommand('V'), 'V\n');
@@ -29,6 +31,19 @@ test('parseControlLine: @OK', () => {
   });
 });
 
+test('parseControlLine: @OK R / @OK O 电阻测量应答', () => {
+  assert.deepEqual(parseControlLine('@OK R'), {
+    kind: 'ok',
+    command: 'R',
+    raw: '@OK R',
+  });
+  assert.deepEqual(parseControlLine('@ok o'), {
+    kind: 'ok',
+    command: 'O',
+    raw: '@ok o',
+  });
+});
+
 test('parseControlLine: @ERR', () => {
   assert.deepEqual(parseControlLine('@ERR BUSY'), {
     kind: 'error',
@@ -40,30 +55,91 @@ test('parseControlLine: @ERR', () => {
     code: 'ERROR',
     raw: '@ERR',
   });
+  assert.deepEqual(parseControlLine('@ERR RIN'), {
+    kind: 'error',
+    code: 'RIN',
+    raw: '@ERR RIN',
+  });
+  assert.deepEqual(parseControlLine('@ERR ROUT'), {
+    kind: 'error',
+    code: 'ROUT',
+    raw: '@ERR ROUT',
+  });
+  assert.deepEqual(parseControlLine('@ERR SIGNAL'), {
+    kind: 'error',
+    code: 'SIGNAL',
+    raw: '@ERR SIGNAL',
+  });
 });
 
 test('parseControlLine: @STATUS 固件 key=value 格式', () => {
   assert.deepEqual(
-    parseControlLine('@STATUS state=RUN,points=12,target=61,cutoff_hz=3400'),
+    parseControlLine(
+      '@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=3400,rin_ohm=0,rout_ohm=0',
+    ),
     {
       kind: 'status',
       state: 'RUN',
+      mode: 'SWEEP',
       points: 12,
       target: 61,
       cutoffHz: 3400,
-      raw: '@STATUS state=RUN,points=12,target=61,cutoff_hz=3400',
+      rinOhm: 0,
+      routOhm: 0,
+      raw: '@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=3400,rin_ohm=0,rout_ohm=0',
     },
   );
 
   assert.deepEqual(
-    parseControlLine('@STATUS state=IDLE, points=0, target=0, cutoff_hz=0'),
+    parseControlLine(
+      '@STATUS state=IDLE, mode=SWEEP, points=0, target=0, cutoff_hz=0, rin_ohm=0, rout_ohm=0',
+    ),
     {
       kind: 'status',
       state: 'IDLE',
+      mode: 'SWEEP',
       points: 0,
       target: 0,
       cutoffHz: 0,
-      raw: '@STATUS state=IDLE, points=0, target=0, cutoff_hz=0',
+      rinOhm: 0,
+      routOhm: 0,
+      raw: '@STATUS state=IDLE, mode=SWEEP, points=0, target=0, cutoff_hz=0, rin_ohm=0, rout_ohm=0',
+    },
+  );
+});
+
+test('parseControlLine: @STATUS 电阻测量模式与数值', () => {
+  assert.deepEqual(
+    parseControlLine(
+      '@STATUS state=REPORT,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=0',
+    ),
+    {
+      kind: 'status',
+      state: 'REPORT',
+      mode: 'RIN',
+      points: 0,
+      target: 0,
+      cutoffHz: 0,
+      rinOhm: 2060,
+      routOhm: 0,
+      raw: '@STATUS state=REPORT,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=0',
+    },
+  );
+
+  assert.deepEqual(
+    parseControlLine(
+      '@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=2820',
+    ),
+    {
+      kind: 'status',
+      state: 'REPORT',
+      mode: 'ROUT',
+      points: 0,
+      target: 0,
+      cutoffHz: 0,
+      rinOhm: 0,
+      routOhm: 2820,
+      raw: '@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=2820',
     },
   );
 });
@@ -72,20 +148,53 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
   assert.deepEqual(parseControlLine('@STATUS RUN 3 61 1234.5'), {
     kind: 'status',
     state: 'RUN',
+    mode: 'UNKNOWN',
     points: 3,
     target: 61,
     cutoffHz: 1234.5,
+    rinOhm: 0,
+    routOhm: 0,
     raw: '@STATUS RUN 3 61 1234.5',
   });
 
   assert.deepEqual(parseControlLine('@STATUS'), {
     kind: 'status',
     state: 'UNKNOWN',
+    mode: 'UNKNOWN',
     points: 0,
     target: 0,
     cutoffHz: 0,
+    rinOhm: 0,
+    routOhm: 0,
     raw: '@STATUS',
   });
+
+  assert.deepEqual(parseControlLine('@STATUS state=IDLE'), {
+    kind: 'status',
+    state: 'IDLE',
+    mode: 'UNKNOWN',
+    points: 0,
+    target: 0,
+    cutoffHz: 0,
+    rinOhm: 0,
+    routOhm: 0,
+    raw: '@STATUS state=IDLE',
+  });
+
+  assert.deepEqual(
+    parseControlLine('@STATUS state=RIN,mode=,rin_ohm=-5,rout_ohm=abc'),
+    {
+      kind: 'status',
+      state: 'RIN',
+      mode: 'UNKNOWN',
+      points: 0,
+      target: 0,
+      cutoffHz: 0,
+      rinOhm: 0,
+      routOhm: 0,
+      raw: '@STATUS state=RIN,mode=,rin_ohm=-5,rout_ohm=abc',
+    },
+  );
 });
 
 test('parseControlLine: @VERSION 与 unknown', () => {

@@ -398,7 +398,12 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
   min-height: 38px;
+}
+
+.command > span {
+  white-space: nowrap;
 }
 
 .command kbd {

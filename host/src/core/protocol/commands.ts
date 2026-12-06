@@ -3,9 +3,10 @@
  *
  * 命令格式见 docs/HOST-PROTOCOL.md：
  *
- *     主机 -> 设备：C / S / A / ? / V，各占一行
- *     设备 -> 主机：@OK C、@ERR BUSY、@STATUS state=...,points=...,
- *                   target=...,cutoff_hz=...、@VERSION <id>
+ *     主机 -> 设备：C / S / R / O / A / ? / V，各占一行
+ *     设备 -> 主机：@OK C、@ERR BUSY、@STATUS state=...,mode=...,
+ *                   points=...,target=...,cutoff_hz=...,rin_ohm=...,
+ *                   rout_ohm=...、@VERSION <id>
  *
  * 设备同一时刻只处理一条命令，因此 CommandQueue 把 send() 串行化：
  * 前一条收到应答（或超时）后才写下一行。
@@ -33,6 +34,8 @@ function expectedReply(command: Command): ExpectedReply {
       return 'version';
     case 'C':
     case 'S':
+    case 'R':
+    case 'O':
     case 'A':
       return 'ok';
   }
@@ -66,12 +69,16 @@ function normalizeStatusKey(key: string): string {
 function parseStatus(body: string, raw: string): ControlMessage {
   const status: {
     state?: string;
+    mode?: string;
     points?: number;
     target?: number;
     cutoffHz?: number;
+    rinOhm?: number;
+    routOhm?: number;
   } = {};
 
-  // 固件实际格式：state=IDLE,points=0,target=0,cutoff_hz=0
+  // 固件实际格式：state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,
+  // rin_ohm=0,rout_ohm=0
   // 同时容忍用空格分隔的 key=value，以及纯位置参数 "@STATUS IDLE 0 0 0"。
   const tokens = body.split(/[,\s]+/u).filter((token) => token.length > 0);
 
@@ -86,12 +93,18 @@ function parseStatus(body: string, raw: string): ControlMessage {
 
       if (key === 'state') {
         status.state = value;
+      } else if (key === 'mode') {
+        status.mode = value;
       } else if (key === 'points') {
         status.points = parseCount(value);
       } else if (key === 'target') {
         status.target = parseCount(value);
       } else if (key === 'cutoffhz' || key === 'cutoff') {
         status.cutoffHz = parseCutoff(value);
+      } else if (key === 'rinohm' || key === 'rin') {
+        status.rinOhm = parseCutoff(value);
+      } else if (key === 'routohm' || key === 'rout') {
+        status.routOhm = parseCutoff(value);
       }
     }
   } else {
@@ -107,9 +120,12 @@ function parseStatus(body: string, raw: string): ControlMessage {
   return {
     kind: 'status',
     state: status.state ?? 'UNKNOWN',
+    mode: status.mode !== undefined && status.mode.length > 0 ? status.mode : 'UNKNOWN',
     points: status.points ?? 0,
     target: status.target ?? 0,
     cutoffHz: status.cutoffHz ?? 0,
+    rinOhm: status.rinOhm ?? 0,
+    routOhm: status.routOhm ?? 0,
     raw,
   };
 }

@@ -101,6 +101,12 @@
           <button id="cmd-s" class="command" type="button" disabled>
             <span>启动扫频</span><kbd>S</kbd>
           </button>
+          <button id="cmd-r" class="command" type="button" disabled>
+            <span>输入电阻</span><kbd>R</kbd>
+          </button>
+          <button id="cmd-o" class="command" type="button" disabled>
+            <span>输出电阻</span><kbd>O</kbd>
+          </button>
           <button id="cmd-a" class="command danger" type="button" disabled>
             <span>中止</span><kbd>A</kbd>
           </button>
@@ -161,6 +167,14 @@
           <strong id="phase-diff">—</strong>
         </div>
         <div class="card accent">
+          <span class="card-label">输入电阻</span>
+          <strong id="input-resistance">—</strong>
+        </div>
+        <div class="card accent">
+          <span class="card-label">输出电阻</span>
+          <strong id="output-resistance">—</strong>
+        </div>
+        <div class="card accent">
           <span class="card-label">扫频中频增益</span>
           <strong id="sweep-mid-gain">—</strong>
         </div>
@@ -219,8 +233,9 @@
 
       <footer class="footer">
         <p>
-          快捷键：<kbd>C</kbd> 单次采集 · <kbd>S</kbd> 扫频 · <kbd>A</kbd> 中止 ·
-          <kbd>?</kbd> 状态 · <kbd>V</kbd> 版本。Windows 推荐 Chrome / Edge；
+          快捷键：<kbd>C</kbd> 单次采集 · <kbd>S</kbd> 扫频 · <kbd>R</kbd> 输入电阻 ·
+          <kbd>O</kbd> 输出电阻 · <kbd>A</kbd> 中止 · <kbd>?</kbd> 状态 ·
+          <kbd>V</kbd> 版本。Windows 推荐 Chrome / Edge；
           STM32 虚拟串口需要 VCP 驱动，并关闭占用串口的其他程序。
         </p>
       </footer>

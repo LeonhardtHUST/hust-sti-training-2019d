@@ -46,7 +46,17 @@ export type SweepResult = {
 export type ControlMessage =
   | { kind: 'ok'; command: string; raw: string }
   | { kind: 'error'; code: string; raw: string }
-  | { kind: 'status'; state: string; points: number; target: number; cutoffHz: number; raw: string }
+  | {
+      kind: 'status';
+      state: string;
+      mode: string;
+      points: number;
+      target: number;
+      cutoffHz: number;
+      rinOhm: number;
+      routOhm: number;
+      raw: string;
+    }
   | { kind: 'version'; version: string; raw: string }
   | { kind: 'unknown'; raw: string };
 
@@ -61,7 +71,7 @@ export type RoutingEvent =
   | { type: 'ignored'; line: string };
 
 /** 主机可以发送的单字符命令。 */
-export type Command = 'C' | 'S' | 'A' | '?' | 'V';
+export type Command = 'C' | 'S' | 'R' | 'O' | 'A' | '?' | 'V';
 
 /**
  * CommandQueue 的最终结果。

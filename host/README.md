@@ -5,7 +5,7 @@ PC 端上位机，使用 **Node.js native TypeScript + 浏览器 Web Serial**：
 - Node 只做本地静态服务器，并把 `host/src/**/*.ts`、`host/web/**/*.ts` 按请求
   去类型后作为 ES Module 返回；不接触串口。
 - 浏览器通过 Web Serial 直接打开板载 USB CDC（`0x0483:0x5740`），接收波形/扫频
-  数据并发送 `C/S/A/?/V` 控制命令。
+  数据并发送 `C/S/R/O/A/?/V` 控制命令。
 - 协议见 [docs/HOST-PROTOCOL.md](../docs/HOST-PROTOCOL.md)。
 
 ## 环境
@@ -49,6 +49,8 @@ Web Serial 要求安全上下文，`http://127.0.0.1` 和 `http://localhost` 满
 3. 可用按钮：
    - 单次采集 `C`
    - 启动扫频 `S`
+   - 输入电阻 `R`
+   - 输出电阻 `O`
    - 中止 `A`
    - 查询状态 `?`
    - 查询版本 `V`

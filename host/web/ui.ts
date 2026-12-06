@@ -34,7 +34,7 @@ const DEVICE_STATE_LABELS: Readonly<Record<string, string>> = {
   ACQUIRE: '采集中',
   ANALYZE: '分析中',
   STORE: '存储中',
-  REPORT: '扫频完成',
+  REPORT: '测量完成',
   ACQ: '采集中',
   ACQUIRING: '采集中',
   SWEEP: '扫频中',
@@ -118,6 +118,17 @@ export function formatPhase(degrees: number): string {
   return `${degrees.toFixed(1)}°`;
 }
 
+/** 电阻（Ω）转成卡片文本；0 或非有限数表示设备尚未给出结果。 */
+export function formatResistance(ohms: number): string {
+  if (!isFiniteNumber(ohms) || ohms <= 0) {
+    return '—';
+  }
+  if (ohms >= 1e3) {
+    return `${trimFixed((ohms / 1e3).toFixed(2))} kΩ`;
+  }
+  return `${trimFixed(ohms.toFixed(1))} Ω`;
+}
+
 export function describeDeviceState(raw: string): string {
   const key = raw.trim().toUpperCase();
   return DEVICE_STATE_LABELS[key] ?? (raw.trim().length > 0 ? raw : '未知');
@@ -144,6 +155,8 @@ export class Ui {
 
   readonly cmdCButton: HTMLButtonElement;
   readonly cmdSButton: HTMLButtonElement;
+  readonly cmdRButton: HTMLButtonElement;
+  readonly cmdOButton: HTMLButtonElement;
   readonly cmdAButton: HTMLButtonElement;
   readonly cmdStatusButton: HTMLButtonElement;
   readonly cmdVersionButton: HTMLButtonElement;
@@ -164,6 +177,8 @@ export class Ui {
   readonly ch2Vpp: HTMLElement;
   readonly ch2Dc: HTMLElement;
   readonly phaseDiff: HTMLElement;
+  readonly inputResistance: HTMLElement;
+  readonly outputResistance: HTMLElement;
   readonly sweepMidGain: HTMLElement;
   readonly sweepCutoff: HTMLElement;
   readonly sweepPoints: HTMLElement;
@@ -204,12 +219,16 @@ export class Ui {
 
     this.cmdCButton = byId<HTMLButtonElement>('cmd-c');
     this.cmdSButton = byId<HTMLButtonElement>('cmd-s');
+    this.cmdRButton = byId<HTMLButtonElement>('cmd-r');
+    this.cmdOButton = byId<HTMLButtonElement>('cmd-o');
     this.cmdAButton = byId<HTMLButtonElement>('cmd-a');
     this.cmdStatusButton = byId<HTMLButtonElement>('cmd-status');
     this.cmdVersionButton = byId<HTMLButtonElement>('cmd-version');
     this.commandButtons = [
       this.cmdCButton,
       this.cmdSButton,
+      this.cmdRButton,
+      this.cmdOButton,
       this.cmdAButton,
       this.cmdStatusButton,
       this.cmdVersionButton,
@@ -230,6 +249,8 @@ export class Ui {
     this.ch2Vpp = byId<HTMLElement>('ch2-vpp');
     this.ch2Dc = byId<HTMLElement>('ch2-dc');
     this.phaseDiff = byId<HTMLElement>('phase-diff');
+    this.inputResistance = byId<HTMLElement>('input-resistance');
+    this.outputResistance = byId<HTMLElement>('output-resistance');
     this.sweepMidGain = byId<HTMLElement>('sweep-mid-gain');
     this.sweepCutoff = byId<HTMLElement>('sweep-cutoff');
     this.sweepPoints = byId<HTMLElement>('sweep-points');
@@ -305,9 +326,16 @@ export class Ui {
     this.firmwareVersion.textContent = `固件：${version}`;
   }
 
-  setDeviceState(raw: string): void {
-    this.deviceState.textContent = describeDeviceState(raw);
-    this.deviceState.dataset.state = raw.trim().toUpperCase();
+  setDeviceState(raw: string, mode = ''): void {
+    const key = raw.trim().toUpperCase();
+    const modeKey = mode.trim().toUpperCase();
+    const modeLabel =
+      modeKey === 'RIN' ? '输入电阻' : modeKey === 'ROUT' ? '输出电阻' : '';
+    const stateLabel = describeDeviceState(raw);
+    this.deviceState.textContent =
+      modeLabel.length > 0 ? `${stateLabel} · ${modeLabel}` : stateLabel;
+    this.deviceState.dataset.state = key;
+    this.deviceState.dataset.mode = modeKey;
   }
 
   setCommandStatus(text: string, level: StatusLevel): void {
@@ -337,6 +365,7 @@ export class Ui {
     this.updateSampleCount(0);
     this.updateWaveformCount(0);
     this.updateSweepPointCount(0);
+    this.resetResistance();
   }
 
   resetWaveform(): void {
@@ -354,6 +383,16 @@ export class Ui {
     this.ch2Vpp.textContent = formatVoltagePair(analysis.ch2Vpp);
     this.ch2Dc.textContent = formatVoltagePair(analysis.ch2Dc);
     this.phaseDiff.textContent = formatPhase(analysis.phaseDeg);
+  }
+
+  /** 更新输入/输出电阻卡片；0 或非有限值显示 —。 */
+  updateResistance(rinOhm: number, routOhm: number): void {
+    this.inputResistance.textContent = formatResistance(rinOhm);
+    this.outputResistance.textContent = formatResistance(routOhm);
+  }
+
+  resetResistance(): void {
+    this.updateResistance(0, 0);
   }
 
   setWaveformMeta(text: string): void {

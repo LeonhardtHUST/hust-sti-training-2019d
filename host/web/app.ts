@@ -42,12 +42,17 @@ const DEMO_SWEEP_MIN_HZ = 100;
 const DEMO_SWEEP_MAX_HZ = 100000;
 const DEMO_SWEEP_CUTOFF_HZ = 10000;
 const DEMO_INPUT_VPP_MV = 2000;
+const DEMO_RIN_OHM = 2060;
+const DEMO_ROUT_OHM = 2820;
 
 const ERROR_HINTS: Readonly<Record<string, string>> = {
-  BUSY: '设备忙：采集或扫频正在进行，或上一帧尚未取走',
+  BUSY: '设备忙：采集、扫频或电阻测量正在进行，或上一帧尚未取走',
   DDS: 'AD9959 未就绪或板级引脚未配置',
   SWEEP: '扫频启动失败',
+  RIN: '输入电阻测量失败',
+  ROUT: '输出电阻测量失败',
   ACQ: '采集启动失败',
+  SIGNAL: '输入信号缺失或幅度非法',
   CMD: '设备不认识该命令',
   ERROR: '设备返回错误',
 };
@@ -96,6 +101,8 @@ let disconnecting = false;
 let demoBusy = false;
 let firmwareVersion = 'unknown';
 let lastDeviceState = 'UNKNOWN';
+let lastRinOhm = 0;
+let lastRoutOhm = 0;
 
 type SweepExportData = {
   points: SweepPoint[];
@@ -224,9 +231,12 @@ function handleControlMessage(message: ControlMessage): void {
 
     case 'status':
       lastDeviceState = message.state;
+      lastRinOhm = message.rinOhm;
+      lastRoutOhm = message.routOhm;
       sweepTarget = message.target;
-      ui.setDeviceState(message.state);
+      ui.setDeviceState(message.state, message.mode);
       ui.setSweepProgress(message.points, message.target);
+      ui.updateResistance(message.rinOhm, message.routOhm);
       if (message.cutoffHz > 0) {
         ui.updateCutoff(message.cutoffHz);
       }
@@ -310,6 +320,13 @@ function restoreCompletedSweepUi(): void {
   bodePlot.setSweep(lastSweepResult.points, lastSweepResult.midGainDb);
 }
 
+/** 断开或重置时清空电阻结果，避免下次连接看到上一次设备的数据。 */
+function resetResistanceState(): void {
+  lastRinOhm = 0;
+  lastRoutOhm = 0;
+  ui.resetResistance();
+}
+
 function handleSerialStatus(status: SerialStatus): void {
   if (demoMode) {
     return;
@@ -330,6 +347,7 @@ function handleUnexpectedDisconnect(reason: string): void {
   router.reset();
   lineSplitter.reset();
   restoreCompletedSweepUi();
+  resetResistanceState();
 
   ui.setConnectionState('error', reason);
   ui.setCommandStatus(reason, 'error');
@@ -356,6 +374,8 @@ function prepareForNewSession(): void {
   sweepInProgress = false;
   firmwareVersion = 'unknown';
   lastDeviceState = 'UNKNOWN';
+  lastRinOhm = 0;
+  lastRoutOhm = 0;
 
   ui.resetCounters();
   ui.resetWaveform();
@@ -493,6 +513,7 @@ async function closePort(reason: string): Promise<void> {
   router.reset();
   lineSplitter.reset();
   restoreCompletedSweepUi();
+  resetResistanceState();
 
   ui.setConnectionState('idle', '未连接');
   ui.setCommandStatus(reason, 'info');
@@ -653,8 +674,11 @@ async function handleDemoToggle(): Promise<void> {
 function loadDemoData(): void {
   firmwareVersion = 'DEMO';
   lastDeviceState = 'DEMO';
+  lastRinOhm = DEMO_RIN_OHM;
+  lastRoutOhm = DEMO_ROUT_OHM;
   ui.setFirmwareVersion('DEMO');
   ui.setDeviceState('DEMO');
+  ui.updateResistance(DEMO_RIN_OHM, DEMO_ROUT_OHM);
 
   const frame = buildDemoWaveform();
   samplesReceived = frame.samples.length;
@@ -666,7 +690,10 @@ function loadDemoData(): void {
   const result = buildDemoSweep();
   finishSweep(result);
 
-  ui.appendLog('ok', '演示数据已载入：800 点波形 + 61 点扫频');
+  ui.appendLog(
+    'ok',
+    `演示数据已载入：800 点波形 + 61 点扫频 + Rin ${DEMO_RIN_OHM} Ω / Rout ${DEMO_ROUT_OHM} Ω`,
+  );
 }
 
 function voltsToCode(volts: number): number {
@@ -754,8 +781,9 @@ async function sendCommand(command: Command): Promise<void> {
       ui.setCommandStatus(`${command} 成功`, 'ok');
       ui.appendLog('ok', `${command} 成功：${result.message.raw}`);
 
-      // 启动扫频后立即查一次状态，拿到 target，进度条才能显示 N/61。
-      if (command === 'S') {
+      // 启动扫频或电阻测量后立即查一次状态，拿 target 与测量结果；
+      // 设备进入 REPORT/ERROR 时也会主动发 @STATUS，这里再查一次兜底。
+      if (command === 'S' || command === 'R' || command === 'O') {
         void sendCommand('?');
       }
     } else {
@@ -916,6 +944,10 @@ function handleExportSession(): void {
     },
     firmwareVersion,
     deviceState: lastDeviceState,
+    resistance: {
+      rinOhm: lastRinOhm,
+      routOhm: lastRoutOhm,
+    },
     counters: {
       sampleLines: samplesReceived,
       waveformFrames: waveformCount,
@@ -954,6 +986,8 @@ function handleExportSession(): void {
 const KEY_COMMANDS: Readonly<Record<string, Command | undefined>> = {
   c: 'C',
   s: 'S',
+  r: 'R',
+  o: 'O',
   a: 'A',
   '?': '?',
   v: 'V',
@@ -1012,6 +1046,12 @@ function bindEvents(): void {
   });
   ui.cmdSButton.addEventListener('click', () => {
     void sendCommand('S');
+  });
+  ui.cmdRButton.addEventListener('click', () => {
+    void sendCommand('R');
+  });
+  ui.cmdOButton.addEventListener('click', () => {
+    void sendCommand('O');
   });
   ui.cmdAButton.addEventListener('click', () => {
     void sendCommand('A');
