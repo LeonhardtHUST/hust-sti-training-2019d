@@ -299,9 +299,11 @@ int main(void)
     }
 
     const uint32_t progress_count = measurement_point_count();
+    /* 扫频进度最多 10 Hz 刷新一次：原先“点数一变就画”会让中间三行
+     * 以几十 Hz 跳动，肉眼看就是闪动；100 ms 节流后数字可读且不闪。 */
     if ((measurement_mode() == MEASUREMENT_MODE_SWEEP) && measurement_is_active() &&
-        (((now_ms - last_progress_ms) >= 250U) ||
-         (progress_count != last_progress_count))) {
+        (progress_count != last_progress_count) &&
+        ((now_ms - last_progress_ms) >= 100U)) {
       last_progress_ms = now_ms;
       last_progress_count = progress_count;
       ui_show_sweep_progress(progress_count, measurement_target_count(),

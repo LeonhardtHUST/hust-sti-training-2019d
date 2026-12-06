@@ -102,7 +102,7 @@ DMA 波形与浮点运行结果仍需在板上确认，不能引用模板仓库�
 
 | 阶段 | `--print-memory-usage` | PlatformIO size |
 | --- | --- | --- |
-| 软件五驱动 / 扫频 / RIN/ROUT / 1.8 寸 UI / 测试 | RAM 18304 B / FLASH 56456 B | RAM 16768 B / Flash 55956 B |
+| 软件五驱动 / 扫频 / RIN/ROUT / 1.8 寸 UI / 测试 | RAM 18304 B / FLASH 56520 B | RAM 16768 B / Flash 56020 B |
 
 新增体积主要来自 `sweep_math`、`measurement` 的 61 点结果数组与扫频表、RIN/ROUT
 两步状态、DDS 位翻转、USB CSV 格式化和 `host_link` 扩展。1.8 寸屏把行缓冲从

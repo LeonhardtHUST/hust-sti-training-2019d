@@ -15,7 +15,8 @@
  * 删掉标题后剩下的行整体上移一行，底部留 16 px 空白。
  *
  * 单位换算只在本文件发生：sa_result 的电压单位是 V，屏幕按 mV 显示（整数）。
- * 数值区在每次刷新前整块清黑，避免长短行切换时残留旧字符。
+ * 数值区只在切换页面时整块清黑一次；扫频进度在同一页内原地覆盖，
+ * 避免每点刷新都闪一下黑屏。
  */
 
 #include <math.h>
@@ -47,6 +48,9 @@ static lcd s_lcd = {
 
 /** @brief ui_init() 是否已完成；未初始化时显示函数直接返回。 */
 static bool s_ready;
+
+/** @brief 当前扫频进度页是否已经清过屏，避免每点刷新都整块清黑。 */
+static bool s_sweep_progress_ready;
 
 /** @brief 版式常量：数值行起点与行距。 */
 #define UI_VALUE_X      0U
@@ -111,6 +115,7 @@ void ui_init(void)
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "KEY1: SHORT/LONG");
 
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    s_sweep_progress_ready = false;
     s_ready = true;
 }
 
@@ -121,6 +126,7 @@ void ui_show_result(const sa_result_t *result)
     }
 
     ui_clear_values();
+    s_sweep_progress_ready = false;
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
 
     ui_show_mv(UI_VALUE_Y0, "CH1 VPP:", result->channel[0].vpp);
@@ -148,7 +154,13 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
     }
 
     const uint32_t percent = (total == 0U) ? 0U : ((done * 100U) / total);
-    ui_clear_values();
+
+    /* 只在进入扫频页时清一次；后续更新原地覆盖，避免中间三行闪黑。 */
+    if (!s_sweep_progress_ready) {
+        ui_clear_values();
+        s_sweep_progress_ready = true;
+    }
+
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0,
               "SWEEP   %3lu%%", (unsigned long)percent);
@@ -168,6 +180,7 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
     }
 
     ui_clear_values();
+    s_sweep_progress_ready = false;
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "SWEEP DONE");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
