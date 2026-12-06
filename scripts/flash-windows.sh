@@ -11,10 +11,14 @@
 #   - WSL interop 可用（能执行 /mnt/c/Windows/System32/cmd.exe）。
 #   - ST-Link 已插在 Windows 上，且没有被 STM32CubeProgrammer 占用。
 #
-# 用法：
+# 用法（推荐从仓库根目录）：
+#   pnpm flash          # WSL 里 pio run，然后调用本脚本
+#   pnpm flash:only     # 只烧已经构建好的 .pio/build/.../firmware.elf
+#   WIN_OPENOCD=/mnt/c/.../openocd.exe pnpm flash:only
+#
+# 也可以手动：
 #   pio run
 #   ./scripts/flash-windows.sh
-#   WIN_OPENOCD=/mnt/c/.../openocd.exe ./scripts/flash-windows.sh
 
 set -euo pipefail
 

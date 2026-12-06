@@ -16,8 +16,9 @@
   LCD 摘要和 USB CSV 输出已实现。FE/BE PhotoMOS 由 PD5/PD6 控制，接线见
   [AD9959 与三板测量接线](docs/HARDWARE-WIRING.md)；实际幅度与通道增益仍需上板标定。
 
-软件四的 VREF/前端系数标定、波形与精度验收，以及软件五的 AD9959 实机联调仍属于
-L5 硬件测试范围，未在本次代码工作中冒充完成。
+镜像的烧写与校验已在 2026-12-06 用 Windows OpenOCD 实测通过（`Verified OK`）；
+软件四的 VREF/前端系数标定、波形与精度验收、屏幕/按键实际观察，以及软件五的
+AD9959 实机联调仍属于 L5 硬件测试范围，未在本次代码工作中冒充完成。
 
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
@@ -64,16 +65,24 @@ OpenOCD 看不到 ST-Link。二选一：
 
 - Windows 侧安装 [usbipd-win](https://github.com/dorssel/usbipd-win)，把
   ST-Link `attach --wsl` 进 WSL，再执行 `pio run -t upload`。
-- 或者留在 WSL 里构建，用仓库脚本调用 Windows 原生 OpenOCD（不需要 usbipd）：
+- **推荐**：留在 WSL 里构建，用仓库的 npm 脚本调用 Windows 原生 OpenOCD
+  （不需要 usbipd）：
 
   ```bash
-  pio run
-  ./scripts/flash-windows.sh
+  pnpm flash        # 先 pio run，再烧录
+  pnpm flash:only   # 只烧已经构建好的 ELF
+  # npm 同样可用：npm run flash / npm run flash:only
   ```
 
-  `scripts/flash-windows.sh` 通过 WSL interop 执行 Windows 侧
+  `pnpm flash` 对应 `scripts/flash-wsl.sh`：在 WSL 里找 `pio`（也支持
+  `PIO=/path/to/pio` 覆盖），构建后调用 `scripts/flash-windows.sh`。
+  后者通过 WSL interop 执行 Windows 侧
   `%USERPROFILE%\.platformio\packages\tool-openocd\bin\openocd.exe`，
   构建产物仍在 WSL，USB 访问由 Windows 完成。
+
+  > 2026-12-06 实测：STLINK V2J35S7、目标电压 4.86 V、512 KiB 双 bank，
+  > `Verified OK`。这只证明镜像写入与校验通过，不代表屏幕、按键、DDS 和
+  > 测量功能已经逐项观察。
 
 > VS Code 的 **Remote - WSL** 只是把 UI 放在 Windows，扩展和终端仍在 WSL；
 > PlatformIO 的 upload 还是 Linux 进程，**不能**直接使用 Windows 原生 USB。
@@ -421,7 +430,7 @@ pio run -t compiledb
   用 `pio --version` 核对；Windows 集成终端的 PATH 可能先匹配到旧的 pio shim。
 - **WSL2 里 `pio run -t upload` 报 `Error: open failed`**：WSL2 没有 USB 直通，
   OpenOCD 看不到 ST-Link。用 `usbipd-win` 把 ST-Link attach 进 WSL，或改用
-  `./scripts/flash-windows.sh`（WSL 构建，Windows 原生 OpenOCD 烧录）。
+  `pnpm flash` / `pnpm flash:only`（WSL 构建，Windows 原生 OpenOCD 烧录）。
   Remote - WSL 不会把 USB 交给 Windows 侧，PlatformIO 仍运行在 Linux 里。
 - **找不到下载器 / 探针连不上**：默认走 ST-Link（`upload_protocol = stlink`、
   `debug_tool = stlink`），底层是 PlatformIO 自带的 OpenOCD + `interface/stlink.cfg`。

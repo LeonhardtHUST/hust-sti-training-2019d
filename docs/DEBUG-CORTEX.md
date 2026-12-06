@@ -96,7 +96,7 @@
    `${workspaceFolder}/scripts/openocd-stlink.cfg` →
    `${workspaceFolder}/scripts/openocd-cmsis-dap.cfg`。
 
-改完重新 `pio run`（或 `pio run -t upload`）并在 VS Code 里重启调试会话。
+改完重新 `pio run`（Windows 侧 `pio run -t upload`，WSL2 用 `pnpm flash`）并在 VS Code 里重启调试会话。
 探针相关占位符见 [占位符清单 B1 / B6](PLACEHOLDERS.md)。
 
 ## 相关文档

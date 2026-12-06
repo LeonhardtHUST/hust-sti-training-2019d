@@ -6,7 +6,24 @@
 > 当前状态（2026-12-06）：固件 L2 主机回归与 L3 构建已完成；本次故障诊断未改
 > `.ioc`，L4 沿用此前的无头重生成结论。上位机 `tsc --noEmit` 与 74 项
 > `node:test` 通过，浏览器已用合成数据做过页面/命令/导出/R-O/错误码/Bode 拟合/
-> 故障面板烟测。本文件所有条目仍为 **L5 实板未验证**。
+> 故障面板烟测。**镜像已通过 Windows OpenOCD 烧写并 `Verified OK`**，但屏幕、
+> 按键、DDS、三板测量等运行行为尚未逐项观察；本文件所有功能条目仍为
+> **L5 实板未验证**。
+
+## 0. 最近一次烧写（2026-12-06）
+
+| 项 | 实测值 |
+| --- | --- |
+| 命令 | `scripts/flash-windows.sh` 与 `scripts/flash-wsl.sh`（即 `pnpm flash` 的入口；WSL 构建 + Windows OpenOCD） |
+| 探针 | STLINK V2J35S7（API v2，VID:PID `0483:3748`） |
+| 目标电压 | 4.855703 V（首次）/ 4.852520 V（`flash-wsl.sh` 回归） |
+| 芯片 | STM32G47/G48xx，512 KiB Flash，dual-bank，RDP level 0 |
+| 结果 | 两次均 `** Programming Finished **`、`** Verified OK **`、`** Resetting Target **` |
+| 镜像 | 本次提交的 118560 B Flash 版本（含故障诊断、字体/抗锯齿 UI） |
+
+这次只证明**镜像写入与校验**成功，不等价于功能验收。上电后的 LCD 方向/颜色、
+中文字体可读性、Bode 抗锯齿观感、KEY1 双击手感、AD9959 输出和三板电阻测量
+仍需按下面的 S4/S5/S6 表逐项观察。
 
 ## 1. 软件四：双通道正弦参数测量
 

@@ -11,7 +11,9 @@
     "host": "pnpm --dir host start",
     "host:dev": "pnpm --dir host dev",
     "host:test": "pnpm --dir host test",
-    "host:typecheck": "pnpm --dir host typecheck"
+    "host:typecheck": "pnpm --dir host typecheck",
+    "flash": "bash scripts/flash-wsl.sh",
+    "flash:only": "bash scripts/flash-windows.sh"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",

@@ -53,6 +53,7 @@
 | C8 | Chrome / Edge 89+ 与 STM32 VCP 驱动（Windows 优先） | 打开 `http://127.0.0.1:8080/`，点连接看是否弹出串口选择 | 浏览器上位机无法通过 Web Serial 连接 USB CDC；固件串口数据仍可用 VOFA+ 等工具查看 |
 | C6 | 默认 ST-Link 走 SWD；目标板正确供电、共地，VTref 接线按探针定义 | 看探针型号与接线 | 探针与固件不匹配或目标无电会连接失败 |
 | C7 | 首次 `pio run` 需联网下载 ststm32 平台与 CubeG4 包 | — | 离线首次构建失败 |
+| C9 | WSL2 烧录：Windows 侧 PlatformIO 的 `tool-openocd` + WSL interop | `pnpm flash:only` 能打印 Windows `openocd.exe` 路径；或 `ls "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' | tr -d '\r')")/.platformio/packages/tool-openocd/bin/openocd.exe"` | WSL 里 `pio run -t upload` 看不到 USB；改用 `pnpm flash` / `pnpm flash:only`，或 `WIN_OPENOCD=...` 指定 |
 
 ---
 
