@@ -87,8 +87,60 @@ measurement_sweep_config_t measurement_sweep_run_config(void)
 const measurement_point_t *measurement_points(void) { return NULL; }
 uint32_t measurement_point_count(void) { return 0U; }
 
+typedef struct {
+    const char *code;
+    ui_fault_view_t view;
+} fault_matrix_case_t;
+
+static const fault_matrix_case_t s_fault_matrix[] = {
+    {"none", {"未检出故障", "C3 开路", 58, 55, 2161, 1927, 43.84f, 9.30f, 0.31f, false, true}},
+    {"r1-open", {"R1 开路", "R4 开路", 92, 89, 15000, 2000, -51.88f, 58.69f, -24.07f, false, false}},
+    {"r1-short", {"R1 短路", "R2 短路", 85, 62, 16, 4, -125.71f, 39.09f, -21.37f, false, false}},
+    {"r2-open", {"R2 开路/R4 短路", "R4 短路", 100, 100, 31, 26, 16.60f, 18.27f, -0.31f, true, false}},
+    {"r2-short", {"R2 短路", "C1 开路", 77, 64, 16, 2000, -155.92f, 118.69f, -48.51f, false, false}},
+    {"r3-open", {"R3 开路", "R1 短路", 100, 62, 138, 66, -16.97f, 0.00f, 3.47f, false, false}},
+    {"r3-short", {"R3 短路", "R1 短路", 100, 77, 2244, 0, -141.80f, 9.62f, -0.04f, false, false}},
+    {"r4-open", {"R4 开路", "R1 开路", 92, 91, 11121, 2000, -51.09f, 58.69f, -24.07f, false, false}},
+    {"r4-short", {"R2 开路/R4 短路", "R2 开路", 100, 100, 25, 16, 16.51f, 18.34f, -0.31f, true, false}},
+    {"c1-open", {"C1 开路", "R1 开路", 92, 65, 0, 1918, -77.92f, 56.95f, -23.00f, false, false}},
+    {"c1-double", {"未检出故障", "C3 开路", 58, 55, 2159, 1927, 43.84f, 9.21f, 0.31f, false, true}},
+    {"c2-open", {"C2 开路", "R4 开路", 100, 80, 10533, 1999, 5.86f, 0.00f, 0.37f, false, false}},
+    {"c2-double", {"C2 容量翻倍", "未检出故障", 65, 99, 2106, 1924, 43.84f, 4.72f, 0.33f, false, false}},
+    {"c3-open", {"C3 开路", "未检出故障", 62, 55, 2161, 1927, 43.85f, 9.31f, -0.04f, false, false}},
+    {"c3-double", {"C3 容量翻倍", "未检出故障", 100, 97, 2161, 1927, 43.82f, 9.29f, 1.18f, false, false}},
+    {"unknown", {"证据不足", "未检出故障", 30, 25, 0, 0, 0.00f, 0.00f, 0.00f, false, false}},
+};
+
+static int render_fault_matrix(const char *dir)
+{
+    char path[512];
+    ui_init();
+    for (unsigned index = 0U;
+         index < (unsigned)(sizeof(s_fault_matrix) / sizeof(s_fault_matrix[0]));
+         index++) {
+        for (int i = 0; i < W * H; i++) {
+            s_capture[i] = 0x0000;
+        }
+        ui_show_fault(&s_fault_matrix[index].view);
+        (void)snprintf(path, sizeof(path), "%s/%02u-%s.ppm", dir, index,
+                       s_fault_matrix[index].code);
+        const unsigned pixels = dump(path);
+        if (pixels < 1000U) {
+            printf("FAIL fault matrix %s: too few pixels\n",
+                   s_fault_matrix[index].code);
+            return 1;
+        }
+    }
+    printf("fault matrix: rendered %u pages\n",
+           (unsigned)(sizeof(s_fault_matrix) / sizeof(s_fault_matrix[0])));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if ((argc >= 3) && (strcmp(argv[1], "--fault-matrix") == 0)) {
+        return render_fault_matrix(argv[2]);
+    }
     const char *dir = (argc > 1) ? argv[1] : "/tmp";
     char path[512];
     for (int i = 0; i < W * H; i++) s_capture[i] = 0x0000;
