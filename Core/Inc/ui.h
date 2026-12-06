@@ -68,14 +68,15 @@ void ui_show_error(const char *title, const char *reason, const char *hint1,
                    const char *hint5);
 
 /**
- * @brief 显示扫频 Bode 图（对数频率轴、dB 增益轴、淡色拟合曲线）。
+ * @brief 显示扫频 Bode 图（对数频率轴、dB 增益轴、原始折线与拟合曲线）。
  * @param[in] points 测量结果数组
  * @param[in] count  点数
  * @param[in] mid_gain_db 中频增益（dB）
  * @param[in] cutoff_hz   -3 dB 截止频率；<= 0 表示未找到
  * @retval true  已显示 Bode 页，后续短按可移动光标
  * @retval false 有效点不足，调用者应退回数值摘要页
- * @note  点数组会被复制到显示层；之后只需通过 ui_bode_cursor_next() 交互。
+ * @note  点数组会被复制到显示层；默认高亮原始折线，拟合曲线为暗淡色。
+ *        之后通过 ui_bode_cursor_next() / ui_bode_toggle_highlight() 交互。
  */
 bool ui_show_sweep_bode(const measurement_point_t *points, uint32_t count,
                         float mid_gain_db, float cutoff_hz);
@@ -88,6 +89,12 @@ bool ui_bode_active(void);
  * @note  仅在 ui_bode_active() 为 true 时有意义；到末尾后回到第一个点。
  */
 void ui_bode_cursor_next(void);
+
+/**
+ * @brief 切换高亮曲线：原始测量折线 ↔ 拟合曲线。
+ * @note  高亮曲线用亮色 2 px 绘制，另一条用暗淡色 1 px；仅在 Bode 页有效。
+ */
+void ui_bode_toggle_highlight(void);
 
 /** @brief 退出 Bode 交互页（不主动清屏，后续页面会覆盖）。 */
 void ui_bode_leave(void);

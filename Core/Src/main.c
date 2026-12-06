@@ -237,8 +237,16 @@ int main(void)
     static uint32_t last_progress_ms;
     static uint32_t last_progress_count;
     static measurement_state_t last_reported_state = MEASUREMENT_IDLE;
+    static uint32_t last_bode_click_ms;
+    static uint32_t click_suppress_until_ms;
+    static bool bode_click_seen;
 
     const uint32_t now_ms = HAL_GetTick();
+
+    /* 离开 Bode 页后清掉连点状态，避免下次进入时把首击误判成双击。 */
+    if (!ui_bode_active()) {
+      bode_click_seen = false;
+    }
 
     /* 板载红灯 500 ms 心跳；不用 TIM6 中断，避免 400 kHz 回调拖慢采集。 */
     if ((now_ms - last_heartbeat_ms) >= 500U) {
@@ -247,12 +255,24 @@ int main(void)
     }
 
     /* KEY1（PB8/BOOT0）：短按单次采集，长按启动/中止扫频。
-     * Bode 页是例外：短按移动频点光标，长按仍启动一次新扫频。
-     * 去抖与边沿判定在 key 模块，引脚语义统一走 xpulse.h。 */
+     * Bode 页内：短按移动光标，双击退出回摘要，长按切换高亮曲线。 */
     const key_event_t key_event = key_poll();
     if (key_event == KEY_EVENT_ACQUIRE) {
       if (ui_bode_active()) {
-        ui_bode_cursor_next();
+        if (bode_click_seen && ((now_ms - last_bode_click_ms) <= KEY_DOUBLE_CLICK_MS)) {
+          /* 连点第二下：退出 Bode 页，回到扫频摘要。 */
+          ui_show_sweep_summary(measurement_mid_gain_db(), measurement_cutoff_hz(),
+                                measurement_point_count());
+          bode_click_seen = false;
+          /* 忽略紧随双击的第三下，避免误触发一次单次采集。 */
+          click_suppress_until_ms = now_ms + KEY_DOUBLE_CLICK_MS;
+        } else {
+          ui_bode_cursor_next();
+          last_bode_click_ms = now_ms;
+          bode_click_seen = true;
+        }
+      } else if ((int32_t)(now_ms - click_suppress_until_ms) < 0) {
+        /* 双击退出后的余波：本次短按忽略。 */
       } else if (measurement_state() == MEASUREMENT_IDLE) {
         if (acq_start() == ACQ_ERROR) {
           acq_reset();
@@ -260,18 +280,22 @@ int main(void)
         }
       }
     } else if (key_event == KEY_EVENT_SWEEP) {
-      ui_bode_leave();
-      if (measurement_is_active()) {
-        measurement_abort();
-        ui_show_text("SWEEP ABORT");
-      } else if (dds_board_is_ready()) {
-        if (measurement_start()) {
-          ui_show_text("SWEEP START");
-        } else {
-          ui_show_text("SWEEP ERROR");
-        }
+      if (ui_bode_active()) {
+        ui_bode_toggle_highlight();
       } else {
-        ui_show_text("DDS N/A");
+        ui_bode_leave();
+        if (measurement_is_active()) {
+          measurement_abort();
+          ui_show_text("SWEEP ABORT");
+        } else if (dds_board_is_ready()) {
+          if (measurement_start()) {
+            ui_show_text("SWEEP START");
+          } else {
+            ui_show_text("SWEEP ERROR");
+          }
+        } else {
+          ui_show_text("DDS N/A");
+        }
       }
     }
 

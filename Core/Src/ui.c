@@ -58,8 +58,9 @@ static bool s_ready;
 /** @brief 当前扫频进度页是否已经清过屏，避免每点刷新都整块清黑。 */
 static bool s_sweep_progress_ready;
 
-/** @brief Bode 页状态：有效点、光标与拟合结果。 */
+/** @brief Bode 页状态：有效点、光标、拟合结果与当前高亮曲线。 */
 static bool     s_bode_active;
+static bool     s_bode_highlight_fit; /* false = 原始折线高亮，true = 拟合曲线高亮 */
 static uint32_t s_bode_count;
 static uint32_t s_bode_cursor;
 static uint32_t s_bode_freq_hz[MEASUREMENT_MAX_POINTS];
@@ -90,6 +91,12 @@ static float    s_bode_cutoff_hz;
 #define UI_BODE_READ_Y    92U
 #define UI_BODE_SUMMARY_Y 104U
 #define UI_BODE_HINT_Y    116U
+
+/** @brief Bode 曲线配色：高亮 2 px，暗淡 1 px，切换时交换两者。 */
+#define UI_BODE_COLOR_RAW_HL   GREEN
+#define UI_BODE_COLOR_RAW_DIM  0x05E0U /* 约 37% 亮度绿，保留走向但不抢眼 */
+#define UI_BODE_COLOR_FIT_HL   LIGHTBLUE
+#define UI_BODE_COLOR_FIT_DIM  GRAYBLUE
 
 /** @brief 正常页面的顶部副标题；Bode / 错误页会用自己的标题覆盖。 */
 static void ui_draw_header(void)
@@ -294,12 +301,13 @@ static void ui_bode_compute_range(float min_gain, float max_gain)
     s_bode_bottom_db = bottom;
 }
 
-/** @brief 用固定颜色画一条由所有有效点组成的折线。 */
-static void ui_bode_draw_polyline(const float *values, uint16_t color)
+/** @brief 画一条由所有有效点组成的折线；thickness=2 时向下加粗 1 px。 */
+static void ui_bode_draw_polyline(const float *values, uint16_t color, uint8_t thickness)
 {
     bool started = false;
     uint16_t previous_x = 0U;
     uint16_t previous_y = 0U;
+    uint16_t previous_y2 = 0U;
 
     for (uint32_t index = 0U; index < s_bode_count; index++) {
         if (!isfinite(values[index])) {
@@ -309,11 +317,16 @@ static void ui_bode_draw_polyline(const float *values, uint16_t color)
 
         const uint16_t x = ui_bode_x_for_freq(s_bode_freq_hz[index]);
         const uint16_t y = ui_bode_y_for_gain(values[index]);
+        const uint16_t y2 = (y < UI_BODE_Y1) ? (uint16_t)(y + 1U) : y;
         if (started) {
             lcd_draw_line(&s_lcd, previous_x, previous_y, x, y, color);
+            if (thickness > 1U) {
+                lcd_draw_line(&s_lcd, previous_x, previous_y2, x, y2, color);
+            }
         }
         previous_x = x;
         previous_y = y;
+        previous_y2 = y2;
         started = true;
     }
 }
@@ -372,9 +385,15 @@ static void ui_bode_draw_plot(void)
         }
     }
 
-    /* 先画淡色拟合线，再画原始折线，保证原始数据在最上层。 */
-    ui_bode_draw_polyline(s_bode_fit_db, LIGHTBLUE);
-    ui_bode_draw_polyline(s_bode_gain_db, GREEN);
+    /* 先画暗淡曲线，再画高亮曲线：重叠时高亮线压在上面。
+     * 默认高亮原始测量折线；长按切换后改为高亮拟合曲线。 */
+    if (s_bode_highlight_fit) {
+        ui_bode_draw_polyline(s_bode_gain_db, UI_BODE_COLOR_RAW_DIM, 1U);
+        ui_bode_draw_polyline(s_bode_fit_db, UI_BODE_COLOR_FIT_HL, 2U);
+    } else {
+        ui_bode_draw_polyline(s_bode_fit_db, UI_BODE_COLOR_FIT_DIM, 1U);
+        ui_bode_draw_polyline(s_bode_gain_db, UI_BODE_COLOR_RAW_HL, 2U);
+    }
 
     /* 红色光标竖线与 5×5 方块。 */
     const uint16_t cursor_x = ui_bode_x_for_freq(s_bode_freq_hz[s_bode_cursor]);
@@ -427,15 +446,21 @@ static void ui_bode_draw_summary(void)
     lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_SUMMARY_Y, "%-26.26s", summary);
 }
 
-/** @brief 首次进入 Bode 页：标题、三段 dB 标尺、绘图区、读数、摘要和按键提示。 */
-static void ui_bode_render_all(void)
+/** @brief 标题行：点数 + 当前高亮曲线，切换高亮时只重画这一行。 */
+static void ui_bode_draw_title(void)
 {
     char title[40];
-    (void)snprintf(title, sizeof(title), "BODE PLOT %lu PTS",
-                   (unsigned long)s_bode_count);
+    (void)snprintf(title, sizeof(title), "BODE %luPTS HL=%s",
+                   (unsigned long)s_bode_count, s_bode_highlight_fit ? "FIT" : "RAW");
 
     lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_TITLE_Y, "%-26.26s", title);
+}
+
+/** @brief 首次进入 Bode 页：标题、三段 dB 标尺、绘图区、读数、摘要和按键提示。 */
+static void ui_bode_render_all(void)
+{
+    ui_bode_draw_title();
 
     lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
     lcd_print(&s_lcd, 0U, UI_BODE_Y0, "%+3d", (int)lroundf(s_bode_top_db));
@@ -449,7 +474,7 @@ static void ui_bode_render_all(void)
 
     lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_HINT_Y, "%-26.26s",
-              "K1:NEXT HOLD:NEW SWEEP");
+              "1:NEXT 2:EXIT HOLD:HILITE");
 }
 
 /** @brief 光标移动：只重画绘图区和读数行，标题/摘要保持不动。 */
@@ -541,6 +566,7 @@ bool ui_show_sweep_bode(const measurement_point_t *points, uint32_t count,
     ui_clear_values();
     s_sweep_progress_ready = false;
     s_bode_active = true;
+    s_bode_highlight_fit = false; /* 每次进入 Bode 页默认高亮原始测量折线 */
     ui_bode_render_all();
     return true;
 }
@@ -558,6 +584,17 @@ void ui_bode_cursor_next(void)
 
     s_bode_cursor = (s_bode_cursor + 1U) % s_bode_count;
     ui_bode_render_move();
+}
+
+void ui_bode_toggle_highlight(void)
+{
+    if (!s_bode_active || (s_bode_count < 2U)) {
+        return;
+    }
+
+    s_bode_highlight_fit = !s_bode_highlight_fit;
+    ui_bode_draw_title();
+    ui_bode_draw_plot();
 }
 
 void ui_bode_leave(void)
@@ -708,7 +745,7 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
               "LOG:  %lu PTS/DEC",
               (unsigned long)MEASUREMENT_POINTS_PER_DECADE);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "NO BODE DATA");
+              "1:ACQ  HOLD:SWEEP");
 
     lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "SWEEP DONE");

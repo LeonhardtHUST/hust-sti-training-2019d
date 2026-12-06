@@ -17,6 +17,9 @@
 #define KEY_SCAN_MS    10u   /* 采样周期 */
 #define KEY_STABLE_N    3u   /* 连续一致次数 */
 
+_Static_assert(KEY_DOUBLE_CLICK_MS < KEY_LONG_PRESS_MS,
+               "双击窗口必须短于长按时间，否则短按会被长按吞掉");
+
 static uint8_t  key_status_prev;        /*!< 上一次采样值 */
 static uint8_t  consistency_counter;    /*!< 连续一致计数 */
 static uint8_t  stable_state;           /*!< 去抖后的稳定状态：1 = 按下 */
