@@ -22,6 +22,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdio.h>
+
 #include "acquisition.h"
 #include "board_control.h"
 #include "dds_board.h"
@@ -109,6 +111,26 @@ static const char *app_measurement_mode_text(measurement_mode_t mode)
   case MEASUREMENT_MODE_SWEEP:
   default:
     return "SWEEP";
+  }
+}
+
+/* LCD 状态行只有 20 个字符：用短原因，保证 "... ERROR: TIMEOUT" 不越界。 */
+static const char *app_measurement_error_reason(measurement_error_t error)
+{
+  switch (error) {
+  case MEASUREMENT_ERROR_DDS:
+    return "DDS";
+  case MEASUREMENT_ERROR_ACQ:
+    return "ACQ";
+  case MEASUREMENT_ERROR_TIMEOUT:
+    return "TIMEOUT";
+  case MEASUREMENT_ERROR_SIGNAL:
+    return "SIGNAL";
+  case MEASUREMENT_ERROR_RANGE:
+    return "RANGE";
+  case MEASUREMENT_ERROR_NONE:
+  default:
+    return "UNKNOWN";
   }
 }
 
@@ -329,12 +351,11 @@ int main(void)
       }
       measurement_ack();
     } else if (ui_state == MEASUREMENT_ERROR) {
-      const char *error_text = "SWEEP ERROR";
-      if (measurement_mode() == MEASUREMENT_MODE_RIN) {
-        error_text = "RIN ERROR";
-      } else if (measurement_mode() == MEASUREMENT_MODE_ROUT) {
-        error_text = "ROUT ERROR";
-      }
+      /* 状态行 20 字符：SWEEP/RIN/ROUT + ERROR: + 短原因。 */
+      char error_text[24];
+      (void)snprintf(error_text, sizeof(error_text), "%s ERROR: %s",
+                     app_measurement_mode_text(measurement_mode()),
+                     app_measurement_error_reason(measurement_error()));
       ui_show_text(error_text);
       if (last_reported_state != MEASUREMENT_ERROR) {
         last_reported_state = MEASUREMENT_ERROR;
