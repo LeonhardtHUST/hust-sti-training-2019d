@@ -75,8 +75,9 @@ static const uint8_t lcd_cfg_order[][4] = {
     /* 2.00 inch */
     {0x00, 0xC0, 0x70, 0xA0},
     /* 1.80 inch：ST7735S / ST7789 都接受 0x00 / 0xC0 / 0x60 / 0xA0
-     * 的 MV/MX/MY 组合；0x08 是 BGR 位，默认不置。 */
-    {0x00, 0xC0, 0x60, 0xA0},
+     * 的 MV/MX/MY 组合；BGR 位由 LCD_1_80_BGR 决定。 */
+    {LCD_1_80_MADCTL(0x00), LCD_1_80_MADCTL(0xC0), LCD_1_80_MADCTL(0x60),
+     LCD_1_80_MADCTL(0xA0)},
 };
 
 static const uint8_t lcd_cfg_address[][4][4] = {

@@ -9,7 +9,8 @@
  *          支持例程里的四种屏型和新增的 1.8 寸 128x160；
  *          本工程用 LCD_1_80_INCH + LCD_ROTATE_90（横屏 160x128）。
  *          1.8 寸默认按 ST7735S 初始化；若模组实际是 ST7789，
- *          构建时加 -DLCD_1_80_CONTROLLER=7789。
+ *          构建时加 -DLCD_1_80_CONTROLLER=7789。颜色反相加
+ *          -DLCD_1_80_INVERT=1，红蓝互换加 -DLCD_1_80_BGR=1。
  *          字体只用 8 / 16 像素宽的 1608 与 3216：
  *          例程的逐像素计数按 8 的整数倍推进，1206 / 2412 这类非 8 整数倍
  *          宽度会跨行，本工程不选它们。
@@ -44,6 +45,11 @@ typedef enum {
 #ifndef LCD_1_80_INVERT
 #define LCD_1_80_INVERT 0
 #endif
+/* 红蓝互换时置 1：MADCTL 的 BGR 位（0x08）。 */
+#ifndef LCD_1_80_BGR
+#define LCD_1_80_BGR 0
+#endif
+#define LCD_1_80_MADCTL(value) ((uint8_t)((value) | (LCD_1_80_BGR ? 0x08U : 0x00U)))
 
 typedef enum {
     LCD_ROTATE_0 = 0,

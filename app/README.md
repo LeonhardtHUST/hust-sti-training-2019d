@@ -4,7 +4,8 @@
 
 - **LCD 驱动**：`src/lcd_core.c`、`src/lcd_font.c`、`src/lcd_port.c`，
   头文件在 `inc/lcd_st7789.h` / `lcd_font.h` / `lcd_port.h`；当前用 1.8 寸
-  128×160（横屏 160×128，默认 ST7735S，可用 `-DLCD_1_80_CONTROLLER=7789` 切到 ST7789）。
+  128×160（横屏 160×128，默认 ST7735S，可用 `-DLCD_1_80_CONTROLLER=7789` 切到 ST7789，
+  颜色异常时用 `-DLCD_1_80_INVERT=1` / `-DLCD_1_80_BGR=1`）。
 - **软件五新增业务**：`src/sweep_math.c`（对数频点、增益、截止频率、电阻公式）、
   `src/dds_board.c`（AD9959 的 PD0–PD4 位翻转绑定，已启用）、
   `src/board_control.c`（FE/BE PhotoMOS，PD5/PD6），头文件在 `inc/sweep_math.h` /
