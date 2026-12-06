@@ -22,6 +22,7 @@ L5 硬件测试范围，未在本次代码工作中冒充完成。
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
 - [架构说明](docs/architecture.md)
+- [引脚与接线总表](docs/PINOUT.md)
 - [上位机 USB CDC 协议](docs/HOST-PROTOCOL.md)
 - [AD9959 与三板测量接线](docs/HARDWARE-WIRING.md)
 - [LCD 2.54 飞线接线](docs/LCD-WIRING.md)
@@ -103,15 +104,16 @@ PuTTY 等占用同一 COM 口的程序。协议见 [上位机 USB CDC 协议](do
   PC0 = 蓝、PC1 = 绿、PC2 = 红
 - 用户按键 KEY1：PB8（即 BOOT0 脚，按下为高电平）；KEY2：硬件复位键（拉 NRST）
 - 调试口 SWD：PA13 = SWDIO、PA14 = SWCLK（P1 排针 4 / 2 脚）
-- 串口：PA9 = USART1_TX、PA10 = USART1_RX（P1 排针 1 / 3 脚，115200 8N1）
+- 串口：PA9 = USART1_TX、PA10 = USART1_RX（P1 排针 1 / 3 脚，115200 8N1；当前 `.ioc` 未启用，
+  固件日志与上位机走 USB CDC）
 - 时钟：8 MHz HSE（PF0/PF1）+ PLL（M=2、N=85、R=2）→ **170 MHz** SYSCLK；
   另有 32.768 kHz LSE（PC14/PC15），需要时在 CubeMX 的 RCC 里启用
 
 > 本仓库的 `.ioc` 已把 PC0 / PC1 / PC2 配成 `GPIO_Output`（`LED_B` / `LED_G` / `LED_R`，
-> 初始电平为高即熄灭），PB8 配成 `GPIO_Input`（`KEY1`，内部下拉）；示例 `main()` 用
-> KEY1 的电平驱动红灯。`main.h` 里由 `.ioc` 生成的 `KEY1_*` / `LED_*` 宏和 `xpulse.h`
-> 的 `XPULSE_KEY_BOOT_*` / `XPULSE_LED_*` 指向同一批引脚，**业务代码统一用后者**
-> （语义明确，且在 CubeMX 里改 GPIO_Label 也不会撞名）。
+> 初始电平为高即熄灭），PB8 配成 `GPIO_Input`（`KEY1`，板载 10 kΩ 下拉、生成代码为
+> `GPIO_NOPULL`）；示例 `main()` 用 KEY1 的电平驱动红灯。`main.h` 里由 `.ioc` 生成的
+> `KEY1_*` / `LED_*` 宏和 `xpulse.h` 的 `XPULSE_KEY_BOOT_*` / `XPULSE_LED_*` 指向同一批
+> 引脚，**业务代码统一用后者**（语义明确，且在 CubeMX 里改 GPIO_Label 也不会撞名）。
 
 ## 板级引脚映射（`Core/Inc/xpulse.h`）
 
@@ -120,23 +122,24 @@ PuTTY 等占用同一 COM 口的程序。协议见 [上位机 USB CDC 协议](do
 `#include` 放在 `main.h` 的 `/* USER CODE BEGIN Includes */` 里，重新生成后依然保留。
 
 命名沿用 CubeMX 的 `<NAME>_Pin` / `<NAME>_GPIO_Port` 形式，但统一加 `XPULSE_` 前缀，避免以后在
-CubeMX 里给同一引脚另起 `GPIO_Label`（如 `.ioc` 里的 `LED_R`）时撞名。常用外设：
+CubeMX 里给同一引脚另起 `GPIO_Label`（如 `.ioc` 里的 `LED_R`）时撞名。
 
-| 功能 | 网络名 | 引脚 | 说明 |
-| --- | --- | --- | --- |
-| RGB 灯 | `LED_B/G/R` | PC0 / PC1 / PC2 | 共阳，低电平点亮 |
-| 用户键 | `BOOT` | PB8（BOOT0） | 按下为高，10 kΩ 下拉 |
-| 调试 | `SWDIO` / `SWCLK` | PA13 / PA14 | 接 P1 排针 4 / 2 脚 |
-| 串口 1 | `TX` / `RX` | PA9 / PA10 | 接 P1 排针 1 / 3 脚 |
-| 串口 3 | `EXT_TX` / `EXT_RX` | PC10 / PC11 | 接 FPC1 |
-| USB 从机 | `USB_DN` / `USB_DP` | PA11 / PA12 | USB-C 口，CC1/CC2 各 5.1 kΩ 下拉 |
-| QSPI Flash | `QSPI_*` | PE10 / PE11 / PE12 / PE13 / PE14 / PE15 | CLK / NCS / IO0..IO3，W25Q32 |
-| SPI1 | `EXT_SPI1_*` | PA5 / PA6 / PA7 | SCK / MISO / MOSI，接 FPC1 |
-| SPI2 | `EXT_SPI2_*` | PB13 / PB14 / PB15 | SCK / MISO / MOSI，接 FPC1 |
-| I2C3 | `EXT_I2C_*` | PC8 / PC9 | SCL / SDA，接 FPC1 |
-| ADC | `EXT_ADC_CH1/2` | PA0 / PA1 | ADC1_IN1 / ADC1_IN2，接 FPC1 |
-| 晶振 | `OSC_IN/OUT_H` | PF0 / PF1 | 8 MHz HSE |
-| 晶振 | `OSC_IN/OUT_L` | PC14 / PC15 | 32.768 kHz LSE |
+**完整引脚表（LQFP100 脚号、`.ioc` 配置、P1/P2/P3/FPC1 位置、有效电平）见
+[引脚与接线总表](docs/PINOUT.md)。** 常用信号速查：
+
+| 功能 | 网络名 | 引脚 |
+| --- | --- | --- |
+| RGB 灯 | `LED_B/G/R` | PC0 / PC1 / PC2（共阳，低电平点亮） |
+| 用户键 | `BOOT` / `KEY1` | PB8（BOOT0，板载 10 kΩ 下拉，按下为高） |
+| 调试 | `SWDIO` / `SWCLK` | PA13 / PA14（P1-4 / P1-2） |
+| USB CDC | `USB_DM` / `USB_DP` | PA11 / PA12 |
+| ADC | `EXT_ADC_CH1/2` | PA0 / PA1（ADC1_IN1 / ADC1_IN2） |
+| LCD | SPI2 + GPIO | PB13/PB15 + PA5/PA6/PA7/PB14 |
+| AD9959 | `AD9959_*` | PD0–PD4 |
+| 三板控制 | `FE_CTRL` / `BE_CTRL` | PD5 / PD6 |
+
+> 板上的 USART1（PA9/PA10）、USART3（PC10/PC11）、I2C3（PC8/PC9）和 QSPI
+> （PE10–PE15）网络已引出，但当前 `.ioc` **没有启用**；要用时先在 CubeMX 里配置。
 
 用法：
 

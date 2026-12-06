@@ -10,6 +10,7 @@
 - 派生工程必须人工核对的占位符与已知陷阱：[占位符清单](docs/PLACEHOLDERS.md)。
 - CubeMX 命令行与 G4 实测坑：[CubeMX 工具实测](docs/TOOLING-cubemx.md)。
 - 板级「信号 → 引脚」定义在 `Core/Inc/xpulse.h`（统一 `XPULSE_` 前缀），
+  一张表查全的引脚/接线文档见 [引脚与接线总表](docs/PINOUT.md)，
   模块边界与依赖方向见 [架构说明](docs/architecture.md)。
 - 代码该写在哪、为什么 `src_dir = .`：[目录结构](docs/LAYOUT.md)。
 
