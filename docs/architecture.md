@@ -2,8 +2,8 @@
 
 本文件描述**模块边界与依赖方向**，不记录引脚定义或算法细节。截至 2026-12-06：
 `acquisition`（TIM6 → ADC1 → DMA1）、`signal_analysis`（直流偏置、峰峰值、相位）、
-`key`（短按/长按去抖）、`uart_stream`（USB CDC，含扫频 CSV）、`ui`（ST7789，
-含扫频页）均已实现并接入主循环。
+`key`（短按/长按去抖）、`uart_stream`（USB CDC，含扫频 CSV）、`ui`（1.8 寸
+128x160 TFT，横屏 160x128，含扫频页）均已实现并接入主循环。
 软件五的 `dds`（AD9959 寄存器编码）、`dds_board`（PD0–PD4 位翻转，已启用）、
 `sweep_math`（对数频点/增益/截止频率/电阻公式）、`board_control`（FE/BE PhotoMOS）
 和 `measurement`（非阻塞扫频 + RIN/ROUT 两步测量）也已实现；实际幅度、通道增益与

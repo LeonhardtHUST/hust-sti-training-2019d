@@ -1,6 +1,6 @@
 /**
  * @file    lcd_port.c
- * @brief   ST7789 硬件端口实现：GPIO 控制脚 + SPI2 字节收发。
+ * @brief   TFT 屏硬件端口实现：GPIO 控制脚 + SPI2 字节收发。
  *
  * @note    移植自 XPulse 例程 BSP/LCD_ST7789/lcd_port.c：
  *          - 不包含例程 main.h，SPI 句柄用 extern hspi2；

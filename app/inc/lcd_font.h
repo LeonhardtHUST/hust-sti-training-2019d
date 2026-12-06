@@ -1,6 +1,6 @@
 /**
  * @file    lcd_font.h
- * @brief   ST7789 ASCII 字模表接口（移植自 XPulse 例程 BSP/LCD_ST7789）。
+ * @brief   TFT 屏 ASCII 字模表接口（移植自 XPulse 例程 BSP/LCD_ST7789）。
  *
  * @note    字模表完整保留：1206 / 1608 / 2412 / 3216 四套，每套 96 个可见字符，
  *          不裁剪，避免显示时缺字。

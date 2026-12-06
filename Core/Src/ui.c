@@ -1,19 +1,19 @@
 /**
  * @file    ui.c
- * @brief   LCD 呈现：2.0 寸 ST7789（320x240、SPI2）上的分析结果与状态显示。
+ * @brief   LCD 呈现：1.8 寸 128x160 TFT（横屏 160x128、SPI2）上的结果与状态。
  *
- * 版式（横屏 320x240，16x8 ASCII 字模）：
- *     y=8    标题 "X PULSE"（3216 字模）
- *     y=48   副标题 "SIGNAL ANALYSER"
- *     y=72   CH1 VPP: xxxx mV
- *     y=96   CH2 VPP: xxxx mV
- *     y=120  CH1  DC: xxxx mV
- *     y=144  CH2  DC: xxxx mV
- *     y=168  PHASE  : xxx.x deg
- *     y=200  状态行（KEY1 提示 / ui_show_text）
+ * 版式（横屏 160x128，8x16 ASCII 字模，20 字符 x 8 行）：
+ *     y=0    标题 "X PULSE"
+ *     y=16   副标题 "SIGNAL ANALYSER"
+ *     y=32   CH1 VPP: xxxx mV
+ *     y=48   CH2 VPP: xxxx mV
+ *     y=64   CH1  DC: xxxx mV
+ *     y=80   CH2  DC: xxxx mV
+ *     y=96   PHASE  : xxx.x deg
+ *     y=112  状态行（KEY1 提示 / ui_show_text）
  *
  * 单位换算只在本文件发生：sa_result 的电压单位是 V，屏幕按 mV 显示（整数）。
- * 每行都整行重画且格式定宽，旧值不会残留。
+ * 数值区在每次刷新前整块清黑，避免长短行切换时残留旧字符。
  */
 
 #include <math.h>
@@ -24,8 +24,8 @@
 
 #include "lcd_st7789.h"
 
-/** @brief 行缓冲：整行填充时一次发 width 个像素，宽度上限 320。 */
-static uint16_t s_line_buffer[320];
+/** @brief 行缓冲：整行填充时一次发 width 个像素；本工程屏幕宽 160。 */
+static uint16_t s_line_buffer[160];
 
 /** @brief 控制脚映射见 lcd_port.h；RST / CS 低有效，BLK 高有效，DC 高 = 数据。 */
 static lcd_io s_lcd_io = {
@@ -47,10 +47,18 @@ static lcd s_lcd = {
 static bool s_ready;
 
 /** @brief 版式常量：数值行起点与行距。 */
-#define UI_VALUE_X      16U
-#define UI_VALUE_Y0     72U
-#define UI_VALUE_DY     24U
-#define UI_STATUS_Y     200U
+#define UI_VALUE_X      0U
+#define UI_VALUE_Y0     32U
+#define UI_VALUE_DY     16U
+#define UI_STATUS_Y     112U
+#define UI_VALUE_LAST_Y (UI_STATUS_Y - 1U)
+
+/** @brief 清空 y=32..111 的数值区，避免短行覆盖长行后留下残字。 */
+static void ui_clear_values(void)
+{
+    lcd_fill(&s_lcd, 0U, UI_VALUE_Y0, (uint16_t)(s_lcd.hw->width - 1U), UI_VALUE_LAST_Y,
+             BLACK);
+}
 
 /**
  * @brief 显示一项电压（输入 V，屏幕 mV，整数）。
@@ -91,13 +99,13 @@ static void ui_show_phase(uint16_t y, float deg)
 
 void ui_init(void)
 {
-    lcd_init_dev(&s_lcd, LCD_2_00_INCH, LCD_ROTATE_90);
+    lcd_init_dev(&s_lcd, LCD_1_80_INCH, LCD_ROTATE_90);
 
-    lcd_set_font(&s_lcd, FONT_3216, GBLUE, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, 8U, "X PULSE");
+    lcd_set_font(&s_lcd, FONT_1608, GBLUE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, 0U, "X PULSE");
 
     lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, 48U, "SIGNAL ANALYSER");
+    lcd_print(&s_lcd, UI_VALUE_X, 16U, "SIGNAL ANALYSER");
 
     lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "KEY1: SHORT/LONG");
@@ -112,6 +120,7 @@ void ui_show_result(const sa_result_t *result)
         return;
     }
 
+    ui_clear_values();
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
 
     ui_show_mv(UI_VALUE_Y0, "CH1 VPP:", result->channel[0].vpp);
@@ -139,11 +148,12 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
     }
 
     const uint32_t percent = (total == 0U) ? 0U : ((done * 100U) / total);
+    ui_clear_values();
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0,
-              "SWEEP  %3lu%%", (unsigned long)percent);
+              "SWEEP   %3lu%%", (unsigned long)percent);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-              "FREQ   %6lu Hz", (unsigned long)freq_hz);
+              "FREQ  %8lu Hz", (unsigned long)freq_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
               "POINTS %3lu/%3lu", (unsigned long)done, (unsigned long)total);
 
@@ -157,6 +167,7 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
         return;
     }
 
+    ui_clear_values();
     lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "SWEEP DONE");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),

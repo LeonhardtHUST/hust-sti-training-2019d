@@ -1,6 +1,6 @@
 /**
  * @file    lcd_port.h
- * @brief   ST7789 的硬件端口：SPI2 句柄出口、控制脚宏与底层收发接口。
+ * @brief   TFT 屏的硬件端口：SPI2 句柄出口、控制脚宏与底层收发接口。
  *
  * @note    移植自 XPulse 例程 BSP/LCD_ST7789/lcd_port.h，去掉对例程 main.h 的依赖：
  *          - 控制脚用本文件的宏，不依赖 CubeMX 生成的 LCD_* / PA*_Pin 宏；

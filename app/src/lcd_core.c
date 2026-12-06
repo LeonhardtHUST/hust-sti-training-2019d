@@ -1,9 +1,10 @@
 /**
  * @file    lcd_core.c
- * @brief   ST7789 初始化、清屏、画点/线/矩形/填充与 ASCII 字符显示。
+ * @brief   ST7789 / ST7735S 初始化、清屏、画点/线/矩形/填充与 ASCII 字符显示。
  *
  * @note    移植自 XPulse 例程 BSP/LCD_ST7789/lcd_core.c：
- *          - 保留四种屏型与旋转的寄存器序列，本工程用 2.0 寸 + 90°（320x240 横屏）；
+ *          - 保留四种例程屏型，新增 1.8 寸 128x160（默认 ST7735S）；
+ *            本工程用 1.8 寸 + 90°（160x128 横屏）；
  *          - line_buffer 非空时整行批量填充，避免逐点设置地址窗口；
  *          - 字符显示支持 8 / 16 像素宽的 1608 与 3216 字模（见 lcd_st7789.h 的说明）；
  *          - 例程里未接入的 logo / picture 只保留画图函数，不依赖 picture.h。
@@ -46,11 +47,22 @@ lcd_hw lcd_hw_2_00 = {
     .height = 240,
 };
 
+/* 描述符里的 width/height 是 ROTATE_90/270 下的逻辑宽高。
+ * 1.8 寸面板原生 128x160，横屏后是 160x128。 */
+lcd_hw lcd_hw_1_80 = {
+    .name   = "1.80 inch",
+    .type   = LCD_1_80_INCH,
+    .rotate = LCD_ROTATE_90,
+    .width  = 160,
+    .height = 128,
+};
+
 static lcd_hw *const lcd_hw_desc[] = {
     &lcd_hw_0_96,
     &lcd_hw_1_14,
     &lcd_hw_1_47,
     &lcd_hw_2_00,
+    &lcd_hw_1_80,
 };
 
 static const uint8_t lcd_cfg_order[][4] = {
@@ -62,6 +74,9 @@ static const uint8_t lcd_cfg_order[][4] = {
     {0x00, 0xC0, 0x70, 0xA0},
     /* 2.00 inch */
     {0x00, 0xC0, 0x70, 0xA0},
+    /* 1.80 inch：ST7735S / ST7789 都接受 0x00 / 0xC0 / 0x60 / 0xA0
+     * 的 MV/MX/MY 组合；0x08 是 BGR 位，默认不置。 */
+    {0x00, 0xC0, 0x60, 0xA0},
 };
 
 static const uint8_t lcd_cfg_address[][4][4] = {
@@ -72,6 +87,9 @@ static const uint8_t lcd_cfg_address[][4][4] = {
     /* 1.47 inch */
     {{34, 34, 0, 0}, {34, 34, 0, 0}, {0, 0, 34, 34}, {0, 0, 34, 34}},
     /* 2.00 inch */
+    {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+    /* 1.80 inch：128x160 面板按 0 偏移寻址；若模组是 132x162 GRAM
+     * 的 1.44 寸玻璃，需要在这里补 (2,1) 偏移。 */
     {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
 };
 
@@ -259,6 +277,84 @@ static void lcd_config_reg_2_00(lcd *plcd)
     lcd_config_reg(plcd->io, 0x29);
 }
 
+#if LCD_1_80_CONTROLLER == 7789
+/* ST7789 128x160 精简初始化：只写必要寄存器，电泳/伽马用上电默认值。 */
+static void lcd_config_reg_1_80(lcd *plcd)
+{
+    lcd_config_reg(plcd->io, 0x01); /* soft reset */
+    lcd_delay(150);
+
+    lcd_config_reg(plcd->io, 0x11); /* sleep out */
+    lcd_delay(120);
+
+    lcd_config_reg(plcd->io, 0x36, lcd_cfg_order[plcd->hw->type][plcd->hw->rotate]);
+
+    /* 16bit/pixel */
+    lcd_config_reg(plcd->io, 0x3A, 0x05);
+
+#if LCD_1_80_INVERT
+    lcd_config_reg(plcd->io, 0x21); /* display inversion on */
+#else
+    lcd_config_reg(plcd->io, 0x20); /* display inversion off */
+#endif
+
+    lcd_config_reg(plcd->io, 0x13); /* normal display mode */
+    lcd_config_reg(plcd->io, 0x29); /* display on */
+    lcd_delay(100);
+}
+#else
+/* ST7735S 128x160（常见 1.8 寸 SPI 模组）初始化。 */
+static void lcd_config_reg_1_80(lcd *plcd)
+{
+    lcd_config_reg(plcd->io, 0x01); /* soft reset */
+    lcd_delay(150);
+
+    lcd_config_reg(plcd->io, 0x11); /* sleep out */
+    lcd_delay(120);
+
+    /* Frame rate control */
+    lcd_config_reg(plcd->io, 0xB1, 0x01, 0x2C, 0x2D);
+    lcd_config_reg(plcd->io, 0xB2, 0x01, 0x2C, 0x2D);
+    lcd_config_reg(plcd->io, 0xB3, 0x01, 0x2C, 0x2D, 0x01, 0x2C, 0x2D);
+
+    /* Display inversion control */
+    lcd_config_reg(plcd->io, 0xB4, 0x07);
+
+    /* Power control */
+    lcd_config_reg(plcd->io, 0xC0, 0xA2, 0x02, 0x84);
+    lcd_config_reg(plcd->io, 0xC1, 0xC5);
+    lcd_config_reg(plcd->io, 0xC2, 0x0A, 0x00);
+    lcd_config_reg(plcd->io, 0xC3, 0x8A, 0x2A);
+    lcd_config_reg(plcd->io, 0xC4, 0x8A, 0xEE);
+    lcd_config_reg(plcd->io, 0xC5, 0x0E);
+
+#if LCD_1_80_INVERT
+    lcd_config_reg(plcd->io, 0x21); /* display inversion on */
+#else
+    lcd_config_reg(plcd->io, 0x20); /* display inversion off */
+#endif
+
+    lcd_config_reg(plcd->io, 0x36, lcd_cfg_order[plcd->hw->type][plcd->hw->rotate]);
+
+    /* 16bit/pixel */
+    lcd_config_reg(plcd->io, 0x3A, 0x05);
+
+    /* 1.8 寸 128x160 的可见窗口；驱动每次绘图还会重设地址窗口。 */
+    lcd_config_reg(plcd->io, 0x2A, 0x00, 0x00, 0x00, 0x7F);
+    lcd_config_reg(plcd->io, 0x2B, 0x00, 0x00, 0x00, 0x9F);
+
+    /* Gamma */
+    lcd_config_reg(plcd->io, 0xE0, 0x02, 0x1C, 0x07, 0x12, 0x37, 0x32, 0x29, 0x2D,
+                   0x29, 0x25, 0x2B, 0x39, 0x00, 0x01, 0x03, 0x10);
+    lcd_config_reg(plcd->io, 0xE1, 0x03, 0x1D, 0x07, 0x06, 0x2E, 0x2C, 0x29, 0x2D,
+                   0x2E, 0x2E, 0x37, 0x3F, 0x00, 0x00, 0x02, 0x10);
+
+    lcd_config_reg(plcd->io, 0x13); /* normal display mode */
+    lcd_config_reg(plcd->io, 0x29); /* display on */
+    lcd_delay(100);
+}
+#endif
+
 void lcd_init_hw(lcd *plcd)
 {
     lcd_io_rst(plcd->io, false);
@@ -281,6 +377,9 @@ void lcd_init_hw(lcd *plcd)
             break;
         case LCD_2_00_INCH:
             lcd_config_reg_2_00(plcd);
+            break;
+        case LCD_1_80_INCH:
+            lcd_config_reg_1_80(plcd);
             break;
         default:
             break;
@@ -311,8 +410,8 @@ void lcd_init_dev(lcd *plcd, lcd_type type, lcd_rotate rotate)
     uint16_t width;
     uint16_t height;
 
-    /* 注意：例程把宽高写回共享的 lcd_hw 描述符；本工程固定 2.0 寸 + 90°，
-     * 宽高与描述符一致，不会出现反复旋转时的宽高交换。 */
+    /* 注意：例程把宽高写回共享的 lcd_hw 描述符；本工程固定 1.8 寸 + 90°，
+     * 描述符按横屏 160x128 记录，宽高与显示一致。 */
     plcd->hw = lcd_hw_desc[type];
 
     switch (rotate) {

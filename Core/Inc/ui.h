@@ -3,8 +3,8 @@
  * @brief   LCD 呈现：初始化、结果数值显示与状态文本。
  *
  * @note    显示层只消费 sa_result_t（单位 V / deg），单位换算（V → mV）在这里做，
- *          不改分析模块的输出单位。硬件是 2.0 寸 ST7789（320x240，SPI2 主机），
- *          驱动在 app/inc、app/src 下。
+ *          不改分析模块的输出单位。硬件是 1.8 寸 128x160 TFT
+ *          （横屏 160x128，SPI2 主机，默认 ST7735S），驱动在 app/inc、app/src 下。
  */
 
 #ifndef UI_H

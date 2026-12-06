@@ -1,13 +1,16 @@
 /**
  * @file    lcd_st7789.h
- * @brief   ST7789 320x240 显示屏驱动接口（移植自 XPulse 例程 BSP/LCD_ST7789）。
+ * @brief   ST7789 / ST7735S TFT 显示屏驱动接口（移植自 XPulse 例程 BSP/LCD_ST7789）。
  *
  * @note    文件名不能叫 lcd.h：framework-stm32cubeg4 自带
  *          Drivers/BSP/Components/Common/lcd.h，且它的 include 路径排在本工程前面，
  *          同名的 lcd.h 会被它抢先包含（同样用 LCD_H 守卫），本驱动的类型全部不可见。
  *
- *          支持例程里的四种屏型；本工程用 LCD_2_00_INCH + LCD_ROTATE_90
- *          （横屏 320x240）。字体只用 8 / 16 像素宽的 1608 与 3216：
+ *          支持例程里的四种屏型和新增的 1.8 寸 128x160；
+ *          本工程用 LCD_1_80_INCH + LCD_ROTATE_90（横屏 160x128）。
+ *          1.8 寸默认按 ST7735S 初始化；若模组实际是 ST7789，
+ *          构建时加 -DLCD_1_80_CONTROLLER=7789。
+ *          字体只用 8 / 16 像素宽的 1608 与 3216：
  *          例程的逐像素计数按 8 的整数倍推进，1206 / 2412 这类非 8 整数倍
  *          宽度会跨行，本工程不选它们。
  */
@@ -29,7 +32,18 @@ typedef enum {
     LCD_1_14_INCH,
     LCD_1_47_INCH,
     LCD_2_00_INCH,
+    LCD_1_80_INCH,
 } lcd_type;
+
+/* 1.8 寸 128x160 常见控制器是 ST7735S；若买到 ST7789 版本，
+ * 在 platformio.ini 的 build_flags 里加 -DLCD_1_80_CONTROLLER=7789。
+ * LCD_1_80_INVERT=1 可把颜色反相，用于少数需要 INVON 的模组。 */
+#ifndef LCD_1_80_CONTROLLER
+#define LCD_1_80_CONTROLLER 7735
+#endif
+#ifndef LCD_1_80_INVERT
+#define LCD_1_80_INVERT 0
+#endif
 
 typedef enum {
     LCD_ROTATE_0 = 0,
@@ -59,6 +73,7 @@ extern lcd_hw lcd_hw_0_96;
 extern lcd_hw lcd_hw_1_14;
 extern lcd_hw lcd_hw_1_47;
 extern lcd_hw lcd_hw_2_00;
+extern lcd_hw lcd_hw_1_80;
 
 void lcd_init_dev(lcd *plcd, lcd_type type, lcd_rotate rotate);
 void lcd_init_hw(lcd *plcd);
