@@ -53,8 +53,8 @@ P2 的 1 脚在 **GND / 3V3 端**：1 = GND，2 = 3V3。接线前先用万用表
 3. 方向不对：确认横屏 160×128；颜色异常按 `docs/software4.md` 的
    `LCD_1_80_CONTROLLER` / `LCD_1_80_INVERT` / `LCD_1_80_BGR` 调整。
 4. 背光不亮：先确认 BL 极性和模块是否自带限流，再查 PA6 电平。
-5. 白底、文字反色：当前 `platformio.ini` 已加 `-DLCD_1_80_INVERT=1`；
-   换模组后若颜色又反了，删掉该行或改成 0。
+5. 白底、文字反色：当前 `platformio.ini` 是 `-DLCD_1_80_INVERT=0`
+   （INVOFF，实测黑底）；若换到反相模组，把它改成 1。
 6. 整行错位、残影、蓝色噪点：先确认 SPI 是 **mode 0 / 5.3 MHz**，
    再把 VCC 从 3.3 V 改到 P3 的 5 V；仍有噪点可把 SPI2 预分频从 32
    改成 64（约 2.65 MBits/s）；仍不正常时试

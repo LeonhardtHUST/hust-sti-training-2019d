@@ -3,7 +3,7 @@
  * @brief   LCD 呈现：1.8 寸 128x160 TFT（横屏 160x128、SPI2）上的结果与状态。
  *
  * 版式（横屏 160x128，8x16 ASCII 字模，20 字符 x 8 行）：
- *     y=0    标题 "X PULSE"
+ *     y=0    留空（1.8 寸模组顶部被边框遮住，不画标题）
  *     y=16   副标题 "SIGNAL ANALYSER"
  *     y=32   CH1 VPP: xxxx mV
  *     y=48   CH2 VPP: xxxx mV
@@ -101,9 +101,7 @@ void ui_init(void)
 {
     lcd_init_dev(&s_lcd, LCD_1_80_INCH, LCD_ROTATE_90);
 
-    lcd_set_font(&s_lcd, FONT_1608, GBLUE, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, 0U, "X PULSE");
-
+    /* y=0 留空：1.8 寸模组上边框会遮住第一行，标题不再画。 */
     lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, 16U, "SIGNAL ANALYSER");
 
