@@ -68,12 +68,13 @@ void host_link_send_error(const char *code);
 
 /**
  * @brief 发送 "@STATUS state=<state>,mode=<mode>,points=<points>,target=<target>,
- *        cutoff_hz=<hz>,rin_ohm=<rin>,rout_ohm=<rout>\\n"。
+ *        cutoff_hz=<hz>,rin_ohm=<rin>,rout_ohm=<rout>,err=<code>\\n"。
+ * @param[in] error 错误码 NONE / DDS / ACQ / TIMEOUT / SIGNAL / RANGE；NULL 当 NONE
  * @note  只能在主循环调用；数值全部按无符号十进制输出，不用 %f。
  */
 void host_link_send_status(const char *state, const char *mode, uint32_t points,
                            uint32_t target, uint32_t cutoff_hz, uint32_t rin_ohm,
-                           uint32_t rout_ohm);
+                           uint32_t rout_ohm, const char *error);
 
 /** @brief 发送 "@VERSION <version>\\n"；只能在主循环调用。 */
 void host_link_send_version(const char *version);

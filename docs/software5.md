@@ -83,7 +83,8 @@ IDLE ──(按键/命令)──► SET_FREQ ──► SETTLE ──► ACQUIRE 
 - `REPORT`：全部频点完成后计算中频增益与 -3 dB 截止频率，等待主循环显示/上传，
   再调 `measurement_ack()` 回到 `IDLE`。
 - 任意状态可被 `measurement_abort()` 打断回到 `IDLE`；错误统一进 `ERROR` 并保留已完成
-  的数据点。
+  的数据点。LCD 错误页显示 DDS / ACQ / TIMEOUT / SIGNAL / RANGE 对应的原因与
+  排查提示，`@STATUS` 同时上报 `err=<code>`。
 
 `RIN` / `ROUT` 复用同一状态机，但只做两次采集：
 

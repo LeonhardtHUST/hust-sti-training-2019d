@@ -102,14 +102,14 @@ DMA 波形与浮点运行结果仍需在板上确认，不能引用模板仓库�
 
 | 阶段 | `--print-memory-usage` | PlatformIO size |
 | --- | --- | --- |
-| 软件五驱动 / 扫频 / RIN/ROUT / 1.8 寸 UI / 测试 | RAM 18304 B / FLASH 56600 B | RAM 16768 B / Flash 56100 B |
+| 软件五驱动 / 扫频 / RIN/ROUT / 1.8 寸 UI / 测试 | RAM 18304 B / FLASH 57384 B | RAM 16768 B / Flash 56884 B |
 
 新增体积主要来自 `sweep_math`、`measurement` 的 61 点结果数组与扫频表、RIN/ROUT
 两步状态、DDS 位翻转、USB CSV 格式化和 `host_link` 扩展。1.8 寸屏把行缓冲从
 320 像素降到 160，RAM 反而略降。固件 **L2 + L3 + L4**：
 `./tests/host/run.sh` 全部通过；`pio run` SUCCESS；CubeMX 无头重生成无 `Cannot map`，
 `MX_ADC1_Init` / `MX_TIM6_Init` / `MX_SPI2_Init` / `MX_USB_Device_Init` 齐全，
-PD0–PD6 初始化存在，USER CODE 块保留。上位机 `tsc --noEmit` 与 49 项 `node:test`
+PD0–PD6 初始化存在，USER CODE 块保留。上位机 `tsc --noEmit` 与 50 项 `node:test`
 通过。**未做 L5 实板**，缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。
 
 ## 7. `host/` 上位机

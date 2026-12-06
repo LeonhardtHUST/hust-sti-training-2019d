@@ -6,7 +6,7 @@
  *     主机 -> 设备：C / S / R / O / A / ? / V，各占一行
  *     设备 -> 主机：@OK C、@ERR BUSY、@STATUS state=...,mode=...,
  *                   points=...,target=...,cutoff_hz=...,rin_ohm=...,
- *                   rout_ohm=...、@VERSION <id>
+ *                   rout_ohm=...,err=...、@VERSION <id>
  *
  * 设备同一时刻只处理一条命令，因此 CommandQueue 把 send() 串行化：
  * 前一条收到应答（或超时）后才写下一行。
@@ -75,10 +75,11 @@ function parseStatus(body: string, raw: string): ControlMessage {
     cutoffHz?: number;
     rinOhm?: number;
     routOhm?: number;
+    error?: string;
   } = {};
 
   // 固件实际格式：state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,
-  // rin_ohm=0,rout_ohm=0
+  // rin_ohm=0,rout_ohm=0,err=NONE
   // 同时容忍用空格分隔的 key=value，以及纯位置参数 "@STATUS IDLE 0 0 0"。
   const tokens = body.split(/[,\s]+/u).filter((token) => token.length > 0);
 
@@ -105,6 +106,8 @@ function parseStatus(body: string, raw: string): ControlMessage {
         status.rinOhm = parseCutoff(value);
       } else if (key === 'routohm' || key === 'rout') {
         status.routOhm = parseCutoff(value);
+      } else if (key === 'err' || key === 'error') {
+        status.error = value.length > 0 ? value.toUpperCase() : 'NONE';
       }
     }
   } else {
@@ -126,6 +129,7 @@ function parseStatus(body: string, raw: string): ControlMessage {
     cutoffHz: status.cutoffHz ?? 0,
     rinOhm: status.rinOhm ?? 0,
     routOhm: status.routOhm ?? 0,
+    error: status.error ?? 'NONE',
     raw,
   };
 }

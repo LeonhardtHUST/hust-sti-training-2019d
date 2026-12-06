@@ -94,7 +94,8 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @ERR ACQ
 @ERR SIGNAL
 @ERR CMD
-@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0
+@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE
+@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL
 @VERSION 2019d/1
 ```
 
@@ -106,8 +107,12 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 - `@ERR SWEEP` / `@ERR RIN` / `@ERR ROUT` / `@ERR ACQ`：对应动作启动失败。
 - `@ERR SIGNAL`：测量过程中输入信号缺失或幅度非法。
 - `@ERR CMD`：未知命令。
-- `@STATUS`：状态、模式、已完成点数、总点数、截止频率、输入电阻、输出电阻；
-  未知数值一律 0。
+- `@STATUS`：状态、模式、已完成点数、总点数、截止频率、输入电阻、输出电阻、
+  错误码；未知数值一律 0。
+- `err` 只在测量进入 `ERROR` 时非 `NONE`：
+  `NONE` 无错误、`DDS` AD9959 未就绪、`ACQ` 采集启动/取帧失败、
+  `TIMEOUT` 单频点采集超时、`SIGNAL` 输入信号缺失或幅度非法、
+  `RANGE` 频点范围/数量非法、`UNKNOWN` 未知错误。
 - 测量进入 `REPORT` / `ERROR` 时，设备主动发送一次 `@STATUS`，便于上位机不用轮询。
 - `@VERSION`：固件标识。
 

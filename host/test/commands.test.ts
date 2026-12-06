@@ -86,6 +86,7 @@ test('parseControlLine: @STATUS 固件 key=value 格式', () => {
       cutoffHz: 3400,
       rinOhm: 0,
       routOhm: 0,
+      error: 'NONE',
       raw: '@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=3400,rin_ohm=0,rout_ohm=0',
     },
   );
@@ -103,7 +104,28 @@ test('parseControlLine: @STATUS 固件 key=value 格式', () => {
       cutoffHz: 0,
       rinOhm: 0,
       routOhm: 0,
+      error: 'NONE',
       raw: '@STATUS state=IDLE, mode=SWEEP, points=0, target=0, cutoff_hz=0, rin_ohm=0, rout_ohm=0',
+    },
+  );
+});
+
+test('parseControlLine: @STATUS 错误码 err=', () => {
+  assert.deepEqual(
+    parseControlLine(
+      '@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL',
+    ),
+    {
+      kind: 'status',
+      state: 'ERROR',
+      mode: 'SWEEP',
+      points: 61,
+      target: 61,
+      cutoffHz: 0,
+      rinOhm: 0,
+      routOhm: 0,
+      error: 'SIGNAL',
+      raw: '@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL',
     },
   );
 });
@@ -122,6 +144,7 @@ test('parseControlLine: @STATUS 电阻测量模式与数值', () => {
       cutoffHz: 0,
       rinOhm: 2060,
       routOhm: 0,
+      error: 'NONE',
       raw: '@STATUS state=REPORT,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=0',
     },
   );
@@ -139,6 +162,7 @@ test('parseControlLine: @STATUS 电阻测量模式与数值', () => {
       cutoffHz: 0,
       rinOhm: 0,
       routOhm: 2820,
+      error: 'NONE',
       raw: '@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=2820',
     },
   );
@@ -154,6 +178,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
     cutoffHz: 1234.5,
     rinOhm: 0,
     routOhm: 0,
+    error: 'NONE',
     raw: '@STATUS RUN 3 61 1234.5',
   });
 
@@ -166,6 +191,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
     cutoffHz: 0,
     rinOhm: 0,
     routOhm: 0,
+    error: 'NONE',
     raw: '@STATUS',
   });
 
@@ -178,6 +204,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
     cutoffHz: 0,
     rinOhm: 0,
     routOhm: 0,
+    error: 'NONE',
     raw: '@STATUS state=IDLE',
   });
 
@@ -192,6 +219,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
       cutoffHz: 0,
       rinOhm: 0,
       routOhm: 0,
+      error: 'NONE',
       raw: '@STATUS state=RIN,mode=,rin_ohm=-5,rout_ohm=abc',
     },
   );

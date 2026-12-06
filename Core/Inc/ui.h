@@ -51,6 +51,18 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz);
  */
 void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count);
 
+/**
+ * @brief 显示错误页：标题、原因和最多三行排查提示。
+ * @param[in] title 标题（如 "SWEEP ERROR"）
+ * @param[in] reason 简要原因（如 "NO INPUT SIGNAL"）
+ * @param[in] hint1 排查提示 1
+ * @param[in] hint2 排查提示 2
+ * @param[in] hint3 排查提示 3；可为空字符串
+ * @note  数值区整块清黑一次，底部状态行固定显示 "KEY1/C TO RETRY"。
+ */
+void ui_show_error(const char *title, const char *reason, const char *hint1,
+                   const char *hint2, const char *hint3);
+
 #ifdef __cplusplus
 }
 #endif

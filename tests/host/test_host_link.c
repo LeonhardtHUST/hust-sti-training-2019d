@@ -200,32 +200,33 @@ static void test_responses(void)
     host_link_send_version("2019d/1");
     expect_text("version", "@VERSION 2019d/1\n");
 
-    host_link_send_status("IDLE", "SWEEP", 0U, 0U, 0U, 0U, 0U);
+    host_link_send_status("IDLE", "SWEEP", 0U, 0U, 0U, 0U, 0U, "NONE");
     expect_text("status idle",
                 "@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,"
-                "rin_ohm=0,rout_ohm=0\n");
+                "rin_ohm=0,rout_ohm=0,err=NONE\n");
 
-    host_link_send_status("SET_FREQ", "SWEEP", 12U, 61U, 3456U, 0U, 0U);
+    host_link_send_status("SET_FREQ", "SWEEP", 12U, 61U, 3456U, 0U, 0U, "NONE");
     expect_text("status running",
                 "@STATUS state=SET_FREQ,mode=SWEEP,points=12,target=61,"
-                "cutoff_hz=3456,rin_ohm=0,rout_ohm=0\n");
+                "cutoff_hz=3456,rin_ohm=0,rout_ohm=0,err=NONE\n");
 
-    host_link_send_status("REPORT", "RIN", 61U, 61U, 4294967295U, 2064U, 0U);
+    host_link_send_status("ERROR", "SWEEP", 61U, 61U, 4294967295U, 2064U, 0U,
+                          "SIGNAL");
     expect_text("status max values",
-                "@STATUS state=REPORT,mode=RIN,points=61,target=61,"
-                "cutoff_hz=4294967295,rin_ohm=2064,rout_ohm=0\n");
+                "@STATUS state=ERROR,mode=SWEEP,points=61,target=61,"
+                "cutoff_hz=4294967295,rin_ohm=2064,rout_ohm=0,err=SIGNAL\n");
 
-    host_link_send_status("REPORT", "ROUT", 0U, 0U, 0U, 0U, 2818U);
+    host_link_send_status("REPORT", "ROUT", 0U, 0U, 0U, 0U, 2818U, "NONE");
     expect_text("status resistance",
                 "@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,"
-                "rin_ohm=0,rout_ohm=2818\n");
+                "rin_ohm=0,rout_ohm=2818,err=NONE\n");
 
     host_link_send_status("UNKNOWN", "UNKNOWN", 4294967295U, 4294967295U,
-                          4294967295U, 4294967295U, 4294967295U);
+                          4294967295U, 4294967295U, 4294967295U, "TIMEOUT");
     expect_text("status absolute max",
                 "@STATUS state=UNKNOWN,mode=UNKNOWN,points=4294967295,"
                 "target=4294967295,cutoff_hz=4294967295,rin_ohm=4294967295,"
-                "rout_ohm=4294967295\n");
+                "rout_ohm=4294967295,err=TIMEOUT\n");
 
     if (s_send_count != (before + 16U)) {
         printf("FAIL %-34s send_count=%u expected=%u\n", "send count", s_send_count,

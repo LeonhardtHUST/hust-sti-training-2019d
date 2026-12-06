@@ -55,6 +55,8 @@ export type ControlMessage =
       cutoffHz: number;
       rinOhm: number;
       routOhm: number;
+      /** 错误码 NONE / DDS / ACQ / TIMEOUT / SIGNAL / RANGE。 */
+      error: string;
       raw: string;
     }
   | { kind: 'version'; version: string; raw: string }

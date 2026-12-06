@@ -114,24 +114,39 @@ static const char *app_measurement_mode_text(measurement_mode_t mode)
   }
 }
 
-/* LCD 状态行只有 20 个字符：用短原因，保证 "... ERROR: TIMEOUT" 不越界。 */
-static const char *app_measurement_error_reason(measurement_error_t error)
+/* 错误码、LCD 上的简要原因和最多三行排查提示；code 同时用于 @STATUS。 */
+typedef struct {
+  const char *code;
+  const char *reason;
+  const char *hint1;
+  const char *hint2;
+  const char *hint3;
+} app_error_text_t;
+
+static const app_error_text_t *app_measurement_error_text(measurement_error_t error)
 {
-  switch (error) {
-  case MEASUREMENT_ERROR_DDS:
-    return "DDS";
-  case MEASUREMENT_ERROR_ACQ:
-    return "ACQ";
-  case MEASUREMENT_ERROR_TIMEOUT:
-    return "TIMEOUT";
-  case MEASUREMENT_ERROR_SIGNAL:
-    return "SIGNAL";
-  case MEASUREMENT_ERROR_RANGE:
-    return "RANGE";
-  case MEASUREMENT_ERROR_NONE:
-  default:
-    return "UNKNOWN";
-  }
+  static const app_error_text_t texts[] = {
+      [MEASUREMENT_ERROR_NONE] = {"NONE", "UNKNOWN ERROR", "POWER CYCLE & RETRY",
+                                  "CHECK WIRING", ""},
+      [MEASUREMENT_ERROR_DDS] = {"DDS", "DDS NOT READY", "CHECK AD9959 WIRING",
+                                 "CHECK P3 5V/GND", "CHECK PD0-PD4"},
+      [MEASUREMENT_ERROR_ACQ] = {"ACQ", "ADC/DMA START FAIL",
+                                 "CHECK ADC CLOCK/DMA", "POWER CYCLE & RETRY",
+                                 "CHECK 3V3 SUPPLY"},
+      [MEASUREMENT_ERROR_TIMEOUT] = {"TIMEOUT", "ACQUISITION TIMEOUT",
+                                     "CHECK ADC/DMA CLOCK", "CHECK INPUT SIGNAL",
+                                     "POWER CYCLE & RETRY"},
+      [MEASUREMENT_ERROR_SIGNAL] = {"SIGNAL", "NO INPUT SIGNAL",
+                                    "CHECK CH1/CH2 WIRING", "CHECK DDS OUTPUT",
+                                    "INPUT TOO SMALL"},
+      [MEASUREMENT_ERROR_RANGE] = {"RANGE", "SWEEP RANGE INVALID",
+                                   "CHECK FMIN/FMAX", "CHECK POINT COUNT",
+                                   "REBUILD OR RESET"},
+  };
+
+  const unsigned index = (unsigned)error;
+  const unsigned count = (unsigned)(sizeof(texts) / sizeof(texts[0]));
+  return (index < count) ? &texts[index] : &texts[MEASUREMENT_ERROR_NONE];
 }
 
 /* 只把物理上可能、且能放进 uint32 的电阻值上报；其余一律 0。 */
@@ -145,13 +160,15 @@ static void app_send_status(void)
   const float cutoff = measurement_cutoff_hz();
   const uint32_t cutoff_hz =
       ((cutoff > 0.0f) && (cutoff < 1.0e9f)) ? (uint32_t)cutoff : 0U;
+  const app_error_text_t *error_text = app_measurement_error_text(measurement_error());
 
   host_link_send_status(app_measurement_state_text(measurement_state()),
                         app_measurement_mode_text(measurement_mode()),
                         measurement_point_count(),
                         measurement_target_count(), cutoff_hz,
                         app_resistance_ohm_u32(measurement_input_resistance_ohm()),
-                        app_resistance_ohm_u32(measurement_output_resistance_ohm()));
+                        app_resistance_ohm_u32(measurement_output_resistance_ohm()),
+                        error_text->code);
 }
 
 /* USER CODE END 0 */
@@ -351,12 +368,13 @@ int main(void)
       }
       measurement_ack();
     } else if (ui_state == MEASUREMENT_ERROR) {
-      /* 状态行 20 字符：SWEEP/RIN/ROUT + ERROR: + 短原因。 */
-      char error_text[24];
-      (void)snprintf(error_text, sizeof(error_text), "%s ERROR: %s",
-                     app_measurement_mode_text(measurement_mode()),
-                     app_measurement_error_reason(measurement_error()));
-      ui_show_text(error_text);
+      const app_error_text_t *error_text =
+          app_measurement_error_text(measurement_error());
+      char title[16];
+      (void)snprintf(title, sizeof(title), "%s ERROR",
+                     app_measurement_mode_text(measurement_mode()));
+      ui_show_error(title, error_text->reason, error_text->hint1, error_text->hint2,
+                    error_text->hint3);
       if (last_reported_state != MEASUREMENT_ERROR) {
         last_reported_state = MEASUREMENT_ERROR;
         app_send_status();

@@ -101,6 +101,7 @@ let disconnecting = false;
 let demoBusy = false;
 let firmwareVersion = 'unknown';
 let lastDeviceState = 'UNKNOWN';
+let lastDeviceError = 'NONE';
 let lastRinOhm = 0;
 let lastRoutOhm = 0;
 
@@ -229,7 +230,7 @@ function handleControlMessage(message: ControlMessage): void {
       break;
     }
 
-    case 'status':
+    case 'status': {
       lastDeviceState = message.state;
       lastRinOhm = message.rinOhm;
       lastRoutOhm = message.routOhm;
@@ -240,7 +241,21 @@ function handleControlMessage(message: ControlMessage): void {
       if (message.cutoffHz > 0) {
         ui.updateCutoff(message.cutoffHz);
       }
+
+      const errorCode = message.error.trim().toUpperCase();
+      if (errorCode.length > 0 && errorCode !== 'NONE') {
+        const hint = ERROR_HINTS[errorCode] ?? '设备返回错误';
+        ui.setCommandStatus(`${errorCode}：${hint}`, 'error');
+        if (lastDeviceError !== errorCode) {
+          ui.appendLog('error', `设备状态 ${message.state}：${errorCode}（${hint}）`);
+        }
+      } else if (lastDeviceError !== 'NONE') {
+        ui.setCommandStatus('设备错误已清除', 'ok');
+        ui.appendLog('ok', '设备状态恢复正常');
+      }
+      lastDeviceError = errorCode.length > 0 ? errorCode : 'NONE';
       break;
+    }
 
     case 'version':
       firmwareVersion = message.version;
@@ -322,6 +337,7 @@ function restoreCompletedSweepUi(): void {
 
 /** 断开或重置时清空电阻结果，避免下次连接看到上一次设备的数据。 */
 function resetResistanceState(): void {
+  lastDeviceError = 'NONE';
   lastRinOhm = 0;
   lastRoutOhm = 0;
   ui.resetResistance();
@@ -374,6 +390,7 @@ function prepareForNewSession(): void {
   sweepInProgress = false;
   firmwareVersion = 'unknown';
   lastDeviceState = 'UNKNOWN';
+  lastDeviceError = 'NONE';
   lastRinOhm = 0;
   lastRoutOhm = 0;
 
@@ -674,6 +691,7 @@ async function handleDemoToggle(): Promise<void> {
 function loadDemoData(): void {
   firmwareVersion = 'DEMO';
   lastDeviceState = 'DEMO';
+  lastDeviceError = 'NONE';
   lastRinOhm = DEMO_RIN_OHM;
   lastRoutOhm = DEMO_ROUT_OHM;
   ui.setFirmwareVersion('DEMO');

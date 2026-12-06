@@ -99,6 +99,7 @@ test('CommandQueue: ? 等待 @STATUS', async () => {
     assert.equal(result.message.cutoffHz, 2500);
     assert.equal(result.message.rinOhm, 0);
     assert.equal(result.message.routOhm, 0);
+    assert.equal(result.message.error, 'NONE');
   }
 });
 
@@ -109,7 +110,7 @@ test('CommandQueue: ? 等待 @STATUS 并解析电阻字段', async () => {
   const pending = queue.send('?');
   assert.equal(
     queue.handleLine(
-      '@STATUS state=REPORT,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=2820',
+      '@STATUS state=ERROR,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=2820,err=SIGNAL',
     ),
     true,
   );
@@ -117,10 +118,11 @@ test('CommandQueue: ? 等待 @STATUS 并解析电阻字段', async () => {
   const result = expectSuccess(await pending);
   assert.equal(result.message.kind, 'status');
   if (result.message.kind === 'status') {
-    assert.equal(result.message.state, 'REPORT');
+    assert.equal(result.message.state, 'ERROR');
     assert.equal(result.message.mode, 'RIN');
     assert.equal(result.message.rinOhm, 2060);
     assert.equal(result.message.routOhm, 2820);
+    assert.equal(result.message.error, 'SIGNAL');
   }
 });
 

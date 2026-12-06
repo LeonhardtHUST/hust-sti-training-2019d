@@ -210,3 +210,33 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
     lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", "SWEEP DONE");
 }
+
+void ui_show_error(const char *title, const char *reason, const char *hint1,
+                   const char *hint2, const char *hint3)
+{
+    if (!s_ready) {
+        return;
+    }
+
+    ui_clear_values();
+    s_sweep_progress_ready = false;
+
+    lcd_set_font(&s_lcd, FONT_1608, RED, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "%-20.20s",
+              (title != NULL) ? title : "ERROR");
+
+    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
+              "%-20.20s", (reason != NULL) ? reason : "UNKNOWN");
+
+    lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+              "%-20.20s", (hint1 != NULL) ? hint1 : "");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
+              "%-20.20s", (hint2 != NULL) ? hint2 : "");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
+              "%-20.20s", (hint3 != NULL) ? hint3 : "");
+
+    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20.20s", "KEY1/C TO RETRY");
+}

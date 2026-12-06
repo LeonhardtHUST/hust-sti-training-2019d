@@ -212,7 +212,7 @@ void host_link_send_error(const char *code)
 
 void host_link_send_status(const char *state, const char *mode, uint32_t points,
                            uint32_t target, uint32_t cutoff_hz, uint32_t rin_ohm,
-                           uint32_t rout_ohm)
+                           uint32_t rout_ohm, const char *error)
 {
     if (state == NULL) {
         state = "UNKNOWN";
@@ -220,15 +220,19 @@ void host_link_send_status(const char *state, const char *mode, uint32_t points,
     if (mode == NULL) {
         mode = "UNKNOWN";
     }
+    if (error == NULL) {
+        error = "NONE";
+    }
 
     char line[160];
     host_link_send_line(line, sizeof(line),
                         snprintf(line, sizeof(line),
                                  "@STATUS state=%s,mode=%s,points=%lu,target=%lu,"
-                                 "cutoff_hz=%lu,rin_ohm=%lu,rout_ohm=%lu",
+                                 "cutoff_hz=%lu,rin_ohm=%lu,rout_ohm=%lu,err=%s",
                                  state, mode, (unsigned long)points,
                                  (unsigned long)target, (unsigned long)cutoff_hz,
-                                 (unsigned long)rin_ohm, (unsigned long)rout_ohm));
+                                 (unsigned long)rin_ohm, (unsigned long)rout_ohm,
+                                 error));
 }
 
 void host_link_send_version(const char *version)
