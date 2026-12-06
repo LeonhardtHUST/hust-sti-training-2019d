@@ -102,20 +102,21 @@ DMA 波形与浮点运行结果仍需在板上确认，不能引用模板仓库�
 
 | 阶段 | `--print-memory-usage` | PlatformIO size |
 | --- | --- | --- |
-| 软件五驱动 / 扫频 / RIN/ROUT / 1.8 寸 UI / 字体与抗锯齿 / Bode 拟合 / 运行期 W/D/T / 故障诊断 | RAM 63576 B / FLASH 118560 B | RAM 62040 B / Flash 118060 B |
+| 软件五驱动 / 扫频 / RIN/ROUT / 1.8 寸 UI / 字体与抗锯齿 / Bode 拟合 / 运行期 W/D/T / 故障诊断 | RAM 63576 B / FLASH 100528 B | RAM 62040 B / Flash 100028 B |
 
 新增体积主要来自 `sweep_math`、`measurement` 的 61 点结果数组与扫频表、RIN/ROUT
 两步状态、DDS 位翻转、USB CSV 格式化、`host_link` 扩展、TFT Bode 页的
 128 点频率/增益/拟合缓存和 `bode_fit` 的局部二次回归临时数组，以及
 `fault_diag` 的 14 条故障模板与 128 点特征缓存，以及 160×128 RGB565
-帧缓冲（40 KB）、HarmonyOS Sans SC / JetBrains Maple Mono 的 4-bit
-子像素字库。1.8 寸屏把行缓冲从 320 像素降到 160。固件 **L2 + L3**（本次未改 `.ioc`，未重跑 L4；
+帧缓冲（40 KB）、HarmonyOS Sans SC / JetBrains Maple Mono 的
+1-bit mono + 8-bit 灰度字库。1.8 寸屏把行缓冲从 320 像素降到 160。固件 **L2 + L3**（本次未改 `.ioc`，未重跑 L4；
 L4 结论沿用 2026-12-06 的无头重生成）：
 `./tests/host/run.sh` 全部通过（含 `test_bode_fit`）；`pio run` SUCCESS；
 CubeMX 无头重生成无 `Cannot map`，`MX_ADC1_Init` / `MX_TIM6_Init` /
 `MX_SPI2_Init` / `MX_USB_Device_Init` 齐全，PD0–PD6 初始化存在，USER CODE 块保留。
 上位机 `tsc --noEmit` 与 74 项 `node:test` 通过（含故障诊断与 Bode 拟合）。
-**未做 L5 实板**，缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。
+镜像已烧写并 `Verified OK`；屏幕/按键/DDS/测量等功能项仍未做 L5 观察，
+缺项见 [硬件实测缺项](HARDWARE-TESTS.md)。
 
 ## 7. `host/` 上位机
 

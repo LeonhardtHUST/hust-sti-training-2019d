@@ -1,6 +1,6 @@
 /**
  * @file    ui_text.c
- * @brief   抗锯齿 / 次像素文字渲染（RGB565、纯计算）。
+ * @brief   灰度/次像素文字渲染（RGB565、纯计算）。
  */
 
 #include <stddef.h>
@@ -83,6 +83,31 @@ uint16_t ui_text_width(const char *text, const ui_font_face_t *face)
         }
     }
     return (width > 0xFFFFU) ? 0xFFFFU : (uint16_t)width;
+}
+
+static bool face_bit_mono(const ui_font_face_t *face, const ui_glyph_t *glyph,
+                          uint16_t row, uint16_t column)
+{
+    const uint16_t stride = (uint16_t)((glyph->width + 7U) / 8U);
+    const uint32_t index = (uint32_t)glyph->offset +
+                           (uint32_t)row * stride + column / 8U;
+    if (index >= (uint32_t)glyph->offset + glyph->size) {
+        return false;
+    }
+    const uint8_t byte = face->bitmap[index];
+    return ((byte >> (7U - (column & 7U))) & 1U) != 0U;
+}
+
+static uint8_t face_alpha_gray(const ui_font_face_t *face,
+                               const ui_glyph_t *glyph,
+                               uint16_t row, uint16_t column)
+{
+    const uint32_t index = (uint32_t)glyph->offset +
+                           (uint32_t)row * glyph->width + column;
+    if (index >= (uint32_t)glyph->offset + glyph->size) {
+        return 0U;
+    }
+    return face->bitmap[index];
 }
 
 static uint8_t face_alpha(const ui_font_face_t *face, const ui_glyph_t *glyph,
@@ -199,6 +224,24 @@ uint16_t ui_text_draw(uint16_t *fb, uint16_t fb_w, uint16_t fb_h, int x, int y,
                     if ((px < 0) || (px >= (int)fb_w)) {
                         continue;
                     }
+                    const uint16_t index = (uint16_t)(py * (int)fb_w + px);
+                    if (selected->format == 2U) {
+                        if (face_bit_mono(selected, glyph, row, column)) {
+                            fb[index] = color;
+                        }
+                        continue;
+                    }
+                    if (selected->format == 0U) {
+                        uint16_t alpha =
+                            face_alpha_gray(selected, glyph, row, column);
+                        if (UI_TEXT_MONOCHROME != 0) {
+                            alpha = (alpha >= UI_TEXT_MONO_THRESHOLD) ? 255U : 0U;
+                        }
+                        if (alpha != 0U) {
+                            fb[index] = blend565(fb[index], color, alpha, alpha, alpha);
+                        }
+                        continue;
+                    }
                     const uint16_t base =
                         (uint16_t)((uint16_t)row * (uint16_t)(glyph->width * 3U) +
                                    (uint16_t)(column * 3U));
@@ -218,7 +261,6 @@ uint16_t ui_text_draw(uint16_t *fb, uint16_t fb_w, uint16_t fb_h, int x, int y,
                     if ((ar | ag | ab) == 0U) {
                         continue;
                     }
-                    const uint16_t index = (uint16_t)(py * (int)fb_w + px);
                     fb[index] = blend565(fb[index], color, ar, ag, ab);
                 }
             }

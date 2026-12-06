@@ -113,6 +113,17 @@ int main(int argc, char **argv)
     snprintf(path, sizeof(path), "%s/ui_fault.ppm", dir);
     const unsigned fault_pixels = dump(path);
 
+    sa_result_t result;
+    memset(&result, 0, sizeof(result));
+    result.channel[0].vpp = 1.920f;
+    result.channel[1].vpp = 0.836f;
+    result.channel[0].dc_offset = 0.000f;
+    result.channel[1].dc_offset = 0.004f;
+    result.phase_deg = 0.2f;
+    ui_show_result(&result);
+    snprintf(path, sizeof(path), "%s/ui_result.ppm", dir);
+    (void)dump(path);
+
     ui_show_home();
     snprintf(path, sizeof(path), "%s/ui_home.ppm", dir);
     const unsigned home_pixels = dump(path);

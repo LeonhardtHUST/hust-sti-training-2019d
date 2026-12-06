@@ -12,7 +12,7 @@ extern "C" {
 typedef struct {
     uint32_t codepoint;
     uint16_t offset;   /* byte offset in the face bitmap */
-    uint16_t size;     /* packed 4-bit bytes */
+    uint16_t size;     /* bytes */
     uint8_t width;     /* bitmap width in pixels */
     uint8_t advance;   /* pen advance in pixels */
     uint8_t height;    /* cell height in pixels */
@@ -24,7 +24,7 @@ typedef struct {
     const uint8_t *bitmap;
     uint8_t height;
     uint8_t default_advance;
-    uint8_t subpixel;  /* 1 = bitmap is 3x horizontal subpixel coverage */
+    uint8_t format;    /* 0 = 8-bit gray; 1 = reserved LCD; 2 = 1-bit mono */
 } ui_font_face_t;
 
 extern const ui_font_face_t ui_font_mono;

@@ -4,16 +4,16 @@ TFT UI 使用两套字体：
 
 | 文件 | 用途 | 上游 |
 | --- | --- | --- |
-| `HarmonyOS_Sans_SC_ui.ttf` | 中文与比例 Latin（标题、故障名、状态词） | HarmonyOS Sans SC，Huawei（按本工程字符集预子集，源字体 7.9 MB） |
-| `JetBrainsMapleMono-Regular-latin.woff2` | 等宽 ASCII（数值、表格、日志） | JetBrains Maple Mono（JetBrains Mono + Maple Mono 衍生） |
+| `HarmonyOS_Sans_SC_Medium_ui.ttf` | 中文与比例 Latin（标题、故障名、状态词） | HarmonyOS Sans SC Medium，Huawei（按本工程字符集预子集，源字体 8.1 MB） |
+| `JetBrainsMapleMono-Regular-latin.woff2` | 等宽 ASCII（数值、表格、日志） | JetBrains Maple Mono Regular（JetBrains Mono + Maple Mono 衍生） |
 | `ui_chars.txt` | 需要保留的中文字符集合 | 本工程维护 |
 
 ## 为什么提交预子集字体
 
-`scripts/gen_font.py` 会先用 fontTools 做字符子集，再用 Pillow/FreeType
-在 3 倍水平分辨率下光栅化，最后生成 4-bit 子像素 alpha 的 C 数组。
+`scripts/gen_font.py` 会先用 fontTools 做字符子集，再用 FreeType 在最终
+像素尺寸上做 hint：ASCII 1-bit、中文 8-bit 灰度，最后生成 C 数组。
 HarmonyOS 源字体有 7.9 MB，直接入库太重；这里提交的是按 `ui_chars.txt`
-预子集的 61 KB TTF。构建期仍会再次按字符集子集化并光栅化。生成的
+预子集的 68 KB TTF。构建期仍会再次按字符集子集化并光栅化。生成的
 `app/inc/ui_font_pack.h` 和 `app/src/ui_font_pack.c` 已提交，缺少
 Python 依赖的机器也能直接编译。
 
@@ -25,7 +25,7 @@ Python 依赖的机器也能直接编译。
 
 ```bash
 # Ubuntu / WSL
-sudo apt-get install python3-fonttools python3-brotli python3-pil
+sudo apt-get install python3-fonttools python3-freetype
 python3 scripts/gen_font.py
 ```
 

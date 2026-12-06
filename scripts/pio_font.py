@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """PlatformIO pre-build hook: regenerate the TFT font pack when inputs change.
 
-The generated files are committed, so a machine without fontTools / Pillow /
-Brotli still builds with the checked-in pack.  On a developer machine the hook
+The generated files are committed, so a machine without fontTools /
+freetype-py still builds with the checked-in pack.  On a developer machine the hook
 subsets HarmonyOS Sans SC and JetBrains Maple Mono to the characters in
 assets/fonts/ui_chars.txt and rewrites:
     app/inc/ui_font_pack.h
@@ -21,7 +21,7 @@ def main() -> None:
     root = pathlib.Path(env.subst("$PROJECT_DIR"))  # noqa: F821
     script = root / "scripts" / "gen_font.py"
     inputs = [
-        root / "assets" / "fonts" / "HarmonyOS_Sans_SC_ui.ttf",
+        root / "assets" / "fonts" / "HarmonyOS_Sans_SC_Medium_ui.ttf",
         root / "assets" / "fonts" / "JetBrainsMapleMono-Regular-latin.woff2",
         root / "assets" / "fonts" / "ui_chars.txt",
     ]
@@ -49,7 +49,7 @@ def main() -> None:
         return
 
     if result.returncode != 0:
-        # Missing fontTools/Pillow is the common case on a fresh Windows box;
+        # Missing fontTools/freetype-py is the common case on a fresh Windows box;
         # keep the checked-in pack and let the build continue.
         print("pio_font: font generation skipped (using committed pack)")
         if result.stderr:

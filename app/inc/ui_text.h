@@ -3,7 +3,8 @@
  * @brief   RGB565 画布上的抗锯齿 / 次像素文字绘制。
  *
  * @note    本模块不依赖 HAL、LCD 驱动或动态内存，可在主机上把同一份
- *          ui_font_pack 渲染到内存缓冲区做 L2 预览。位图由
+ *          ui_font_pack 渲染到内存缓冲区做 L2 预览。字库默认是 FreeType
+ *          1x hinted 8-bit 灰度，避免 114 PPI 下的子像素色边。位图由
  *          scripts/gen_font.py 在构建期从 HarmonyOS Sans SC /
  *          JetBrains Maple Mono 子集化并光栅化。
  */
@@ -25,9 +26,21 @@ extern "C" {
 #define UI_SUBPIXEL_ORDER 0
 #endif
 
-/** @brief 1 = 次像素渲染；0 = 灰度抗锯齿（仍有 4-bit alpha）。 */
+/** @brief 1 = 二值化（无灰边，适合低 PPI）；0 = 灰度抗锯齿。 */
+#ifndef UI_TEXT_MONOCHROME
+#define UI_TEXT_MONOCHROME 0
+#endif
+
+/** @brief 二值化阈值：alpha >= 该值写前景，否则写背景。 */
+#ifndef UI_TEXT_MONO_THRESHOLD
+#define UI_TEXT_MONO_THRESHOLD 96
+#endif
+
+/** @brief 1 = 次像素渲染；0 = 灰度抗锯齿。
+ *  当前字库 format=0（FreeType 1x hinted 8-bit grayscale），该开关只对
+ *  format=1 的 LCD 字库有效；1.8 寸 160x128 约 114 PPI 默认用灰度。 */
 #ifndef UI_TEXT_SUBPIXEL
-#define UI_TEXT_SUBPIXEL 1
+#define UI_TEXT_SUBPIXEL 0
 #endif
 
 /**

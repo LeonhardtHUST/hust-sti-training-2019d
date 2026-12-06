@@ -136,45 +136,48 @@ static void ui_show_mv(uint16_t y, const char *label, float volts)
 {
     if (!(volts >= 0.0f)) {
         /* SA_INVALID_RESULT 是负值；NaN 也走这里。合法的 Vpp / 直流偏置都不会为负。 */
-        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5s mV", label, "----");
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6s %-3s", label, "----", "mV");
         return;
     }
 
     int mv = (int)((volts * 1000.0f) + 0.5f);
-    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5d mV", label, mv);
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6d %-3s", label, mv, "mV");
 }
 
 /** @brief 显示带符号的电压差（CH2 - CH1），单位 mV。 */
 static void ui_show_signed_mv(uint16_t y, const char *label, float volts)
 {
     if (!isfinite(volts) || (fabsf(volts) > 100000.0f)) {
-        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5s mV", label, "----");
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6s %-3s", label, "----", "mV");
         return;
     }
 
     const int mv = (int)lroundf(volts * 1000.0f);
-    lcd_print(&s_lcd, UI_VALUE_X, y, "%s%+6d mV", label, mv);
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%+6d %-3s", label, mv, "mV");
 }
 
 /** @brief 显示 CH2/CH1 的增益 dB；任一路非法时显示 ----。 */
 static void ui_show_gain(uint16_t y, float input_vpp, float output_vpp)
 {
     if (!(input_vpp > 0.0f) || !isfinite(output_vpp) || (output_vpp < 0.0f)) {
-        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %s", "GAIN   :", "----");
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6s %-3s", "GAIN   :", "----", "dB");
         return;
     }
 
     const float gain_db =
         (output_vpp > 0.0f) ? (20.0f * log10f(output_vpp / input_vpp)) : -120.0f;
     if (!isfinite(gain_db)) {
-        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %s", "GAIN   :", "----");
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6s %-3s", "GAIN   :", "----", "dB");
         return;
     }
 
     const uint32_t gain10 = (uint32_t)lroundf(fabsf(gain_db) * 10.0f);
-    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %s%lu.%lu dB", "GAIN   :",
-              (gain_db < 0.0f) ? "-" : "+", (unsigned long)(gain10 / 10U),
-              (unsigned long)(gain10 % 10U));
+    char value[16];
+    (void)snprintf(value, sizeof(value), "%s%lu.%lu",
+                   (gain_db < 0.0f) ? "-" : "+",
+                   (unsigned long)(gain10 / 10U),
+                   (unsigned long)(gain10 % 10U));
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6s %-3s", "GAIN   :", value, "dB");
 }
 
 /** @brief 相位文本：123.4 / ----；用于结果页和扫频进度页。 */
@@ -201,7 +204,7 @@ static void ui_show_phase(uint16_t y, float deg)
 {
     char phase[16];
     ui_format_phase(deg, phase, sizeof(phase));
-    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5s deg", "PHASE  :", phase);
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%-9s%6s %-3s", "PHASE  :", phase, "deg");
 }
 
 /* ------------------------------------------------------------------------- */
