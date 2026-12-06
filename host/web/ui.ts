@@ -177,6 +177,15 @@ export class Ui {
   readonly clickTestResult: HTMLElement;
   readonly clickTestDetail: HTMLElement;
   readonly clickTestDevice: HTMLElement;
+  readonly faultRunButton: HTMLButtonElement;
+  readonly faultBaselineButton: HTMLButtonElement;
+  readonly faultStatus: HTMLElement;
+  readonly faultResultBox: HTMLElement;
+  readonly faultCode: HTMLElement;
+  readonly faultConfidence: HTMLElement;
+  readonly faultAdvice: HTMLElement;
+  readonly faultMetrics: HTMLElement;
+  readonly faultLocal: HTMLElement;
 
   readonly firmwareVersion: HTMLSpanElement;
   readonly deviceState: HTMLElement;
@@ -264,6 +273,15 @@ export class Ui {
     this.clickTestResult = byId<HTMLElement>('click-test-result');
     this.clickTestDetail = byId<HTMLElement>('click-test-detail');
     this.clickTestDevice = byId<HTMLElement>('click-test-device');
+    this.faultRunButton = byId<HTMLButtonElement>('fault-run');
+    this.faultBaselineButton = byId<HTMLButtonElement>('fault-baseline');
+    this.faultStatus = byId<HTMLElement>('fault-status');
+    this.faultResultBox = byId<HTMLElement>('fault-result');
+    this.faultCode = byId<HTMLElement>('fault-code');
+    this.faultConfidence = byId<HTMLElement>('fault-confidence');
+    this.faultAdvice = byId<HTMLElement>('fault-advice');
+    this.faultMetrics = byId<HTMLElement>('fault-metrics');
+    this.faultLocal = byId<HTMLElement>('fault-local');
     this.commandButtons.push(
       this.sweepApplyButton,
       this.doubleClickApplyButton,
@@ -518,6 +536,47 @@ export class Ui {
       `板载第 ${message.count} 次短按：间隔 ${message.intervalMs} ms / 窗口 ${message.thresholdMs} ms → ${verdict}`;
   }
 
+  /** 故障诊断面板的状态行。 */
+  setFaultStatus(text: string, level: StatusLevel): void {
+    this.faultStatus.textContent = text;
+    this.faultStatus.dataset.level = level;
+  }
+
+  /** 主结果（可来自固件 @FAULT，也可来自本机分析）。 */
+  setFaultResult(view: {
+    state: 'ok' | 'fault' | 'warn' | 'idle';
+    codeText: string;
+    confidenceText: string;
+    advice: string;
+    metrics: string;
+    source: string;
+  }): void {
+    this.faultResultBox.dataset.state = view.state;
+    this.faultCode.textContent = view.codeText;
+    this.faultConfidence.textContent = view.confidenceText;
+    this.faultAdvice.textContent = view.advice;
+    this.faultMetrics.textContent = view.metrics;
+    this.faultStatus.textContent = `${view.source}诊断完成`;
+    this.faultStatus.dataset.level = view.state === 'fault' ? 'warn' : 'ok';
+  }
+
+  /** 主机本机复核结果；不覆盖板载主结果。 */
+  setFaultLocal(text: string, level: StatusLevel = 'info'): void {
+    this.faultLocal.textContent = `主机复核：${text}`;
+    this.faultLocal.dataset.level = level;
+  }
+
+  resetFault(): void {
+    this.faultResultBox.dataset.state = 'idle';
+    this.faultCode.textContent = '—';
+    this.faultConfidence.textContent = '—';
+    this.faultAdvice.textContent =
+      '连接板子后点“运行诊断”会自动执行 RIN → ROUT → 快速扫频；也可以先手动完成 R、O、S，再用当前数据在本机复核。';
+    this.faultMetrics.textContent = '—';
+    this.faultLocal.textContent = '主机复核：—';
+    this.setFaultStatus('等待扫频与 R/O 数据', 'info');
+  }
+
   updateSampleCount(count: number): void {
     this.sampleCount.textContent = String(count);
   }
@@ -683,5 +742,9 @@ export class Ui {
     for (const button of this.commandButtons) {
       button.disabled = commandsDisabled;
     }
+
+    const faultDisabled = !this.#supported || this.#connecting || this.#busy;
+    this.faultRunButton.disabled = faultDisabled;
+    this.faultBaselineButton.disabled = faultDisabled;
   }
 }

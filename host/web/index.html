@@ -187,6 +187,38 @@
         </div>
       </section>
 
+      <section class="panel fault-panel">
+        <div class="panel-head">
+          <h2>故障诊断</h2>
+          <span class="meta">R1–R4 开路/短路 · C1–C3 开路 · C2/C3 翻倍</span>
+        </div>
+
+        <div class="fault-actions">
+          <button id="fault-run" class="command" type="button" disabled>
+            <span>运行诊断</span><kbd>F</kbd>
+          </button>
+          <button id="fault-baseline" class="command" type="button" disabled>
+            <span>记录正常基线</span>
+          </button>
+          <span id="fault-status" class="command-status" data-level="info">
+            等待扫频与 R/O 数据
+          </span>
+        </div>
+
+        <div id="fault-result" class="fault-result" data-state="idle">
+          <div class="fault-headline">
+            <strong id="fault-code">—</strong>
+            <span id="fault-confidence">—</span>
+          </div>
+          <p id="fault-advice">
+            连接板子后点“运行诊断”会自动执行 RIN → ROUT → 快速扫频；也可以先手动完成
+            R、O、S，再用当前数据在本机复核。
+          </p>
+          <p id="fault-metrics" class="hint">—</p>
+          <p id="fault-local" class="hint">主机复核：—</p>
+        </div>
+      </section>
+
       <section class="charts">
         <article class="panel chart-panel">
           <div class="panel-head">

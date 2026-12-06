@@ -67,6 +67,15 @@ function parseCutoff(value: string | undefined): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
+/** 允许负数的整数（@FAULT 的 centi-dB 字段）。 */
+function parseSigned(value: string | undefined): number {
+  if (value === undefined || value.length === 0) {
+    return 0;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
+}
+
 function normalizeStatusKey(key: string): string {
   return key.trim().toLowerCase().replaceAll('_', '');
 }
@@ -187,6 +196,38 @@ function parseClick(body: string, raw: string): ControlMessage {
   };
 }
 
+/** 解析 "@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,..."。 */
+function parseFault(body: string, raw: string): ControlMessage {
+  const fields: Record<string, string> = {};
+  for (const token of body.split(/[,\s]+/u)) {
+    const equals = token.indexOf('=');
+    if (equals > 0) {
+      fields[normalizeStatusKey(token.slice(0, equals))] = token
+        .slice(equals + 1)
+        .trim();
+    }
+  }
+
+  const scale = (key: string): number => parseSigned(fields[key]) / 100;
+
+  return {
+    kind: 'fault',
+    code: (fields['code'] ?? 'UNKNOWN').toUpperCase(),
+    confidence: parseCount(fields['conf']),
+    runnerUp: (fields['alt'] ?? 'UNKNOWN').toUpperCase(),
+    runnerUpConfidence: parseCount(fields['altconf']),
+    flags: parseCount(fields['flags']),
+    rinOhm: parseCount(fields['rin']),
+    routOhm: parseCount(fields['rout']),
+    gainMidDb: scale('mid'),
+    lowShapeDb: scale('shape'),
+    hfDroopDb: scale('hf'),
+    fLowHz: parseCount(fields['fl']),
+    fHighHz: parseCount(fields['fh']),
+    raw,
+  };
+}
+
 /** 解析一条设备控制行；非 `@` 行或未知标签返回 unknown。 */
 export function parseControlLine(line: string): ControlMessage {
   const raw = line.trim();
@@ -216,6 +257,8 @@ export function parseControlLine(line: string): ControlMessage {
       return parseStatus(rest, raw);
     case 'CLICK':
       return parseClick(rest, raw);
+    case 'FAULT':
+      return parseFault(rest, raw);
     case 'VERSION':
       return { kind: 'version', version: rest.length > 0 ? rest : 'unknown', raw };
     default:

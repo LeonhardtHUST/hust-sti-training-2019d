@@ -17,12 +17,16 @@ import {
   analyzeSweep,
   analyzeWaveform,
   clickTestCommand,
+  diagnoseFault,
   doubleClickCommand,
   estimateSweepMs,
+  faultAdviceZh,
+  faultLabelZh,
   matchSweepPreset,
   parseControlLine,
   sweepConfigCommand,
   validateSweepConfig,
+  FAULT_CODES,
   SWEEP_PRESETS,
   DEFAULT_SWEEP_CONFIG,
 } from '../src/core/index.ts';
@@ -30,6 +34,9 @@ import type {
   AnalysisConfig,
   Command,
   ControlMessage,
+  FaultCode,
+  FaultFeatures,
+  FaultResult,
   RoutingEvent,
   Sample,
   SweepConfig,
@@ -41,7 +48,7 @@ import type {
 import { BodePlot, WaveformPlot, waveformTimeAxis } from './plots.ts';
 import { SerialConnection, describePort } from './serial.ts';
 import type { SerialStatus } from './serial.ts';
-import { Ui, formatDb, formatFrequency } from './ui.ts';
+import { Ui, formatDb, formatFrequency, formatResistance } from './ui.ts';
 
 const DEMO_WAVEFORM_POINTS = 800;
 const DEMO_SAMPLE_RATE_HZ = 400000;
@@ -65,6 +72,8 @@ const ERROR_HINTS: Readonly<Record<string, string>> = {
   CMD: '设备不认识该命令',
   ARG: '命令参数数量或取值非法',
   RANGE: '扫频参数超出固件允许范围',
+  NODATA: '设备没有足够数据做诊断',
+  DIAG: '诊断序列失败',
   ERROR: '设备返回错误',
 };
 
@@ -117,6 +126,7 @@ let lastRinOhm = 0;
 let lastRoutOhm = 0;
 let clickTestActive = false;
 let hostClickLastMs: number | null = null;
+let faultBaseline: FaultFeatures | null = null;
 
 /** 对话框里显示用的命令名；W/D/T 带参数，直接回显整行太长。 */
 function commandLabel(command: Command): string {
@@ -128,6 +138,8 @@ function commandLabel(command: Command): string {
       return 'D（双击窗口）';
     case 'T':
       return 'T（按键测试）';
+    case 'F':
+      return 'F（故障诊断）';
     default:
       return command;
   }
@@ -239,6 +251,178 @@ function finishSweep(result: SweepResult): void {
     'ok',
     `扫频完成：${result.points.length} 点，中频增益 ${formatDb(result.midGainDb)}，−3 dB 截止 ${cutoff}`,
   );
+
+  // 扫频结束后自动做一次本机复核；板载 F 的 @FAULT 会在随后覆盖主结果。
+  // 演示模式的合成曲线不是被测放大器，不能拿来套故障模板。
+  if (!demoMode) {
+    void runLocalFaultDiagnosis(true);
+  }
+}
+
+function faultCodeOf(raw: string): FaultCode {
+  const upper = raw.trim().toUpperCase();
+  return (FAULT_CODES as readonly string[]).includes(upper)
+    ? (upper as FaultCode)
+    : 'UNKNOWN';
+}
+
+function faultState(code: FaultCode): 'ok' | 'fault' | 'warn' {
+  if (code === 'NONE') {
+    return 'ok';
+  }
+  return code === 'UNKNOWN' ? 'warn' : 'fault';
+}
+
+function faultMetricsText(features: {
+  rinOhm: number;
+  routOhm: number;
+  gainMidDb: number;
+  lowShapeDb: number;
+  hfDroopDb: number;
+  fLowHz: number;
+  fHighHz: number;
+}): string {
+  const low = features.fLowHz > 0 ? formatFrequency(features.fLowHz) : '低于扫频下限';
+  const high = features.fHighHz > 0 ? formatFrequency(features.fHighHz) : '高于扫频上限';
+  return [
+    `RIN ${formatResistance(features.rinOhm)}`,
+    `ROUT ${formatResistance(features.routOhm)}`,
+    `中频 ${formatDb(features.gainMidDb)}`,
+    `低频滚降 ${features.lowShapeDb.toFixed(2)} dB`,
+    `高频跌落 ${features.hfDroopDb.toFixed(2)} dB`,
+    `fL ${low}`,
+    `fH ${high}`,
+  ].join(' · ');
+}
+
+/** 主结果（板载 @FAULT 或本机诊断）。 */
+function showFaultResult(
+  code: FaultCode,
+  confidence: number,
+  runnerUp: FaultCode,
+  runnerUpConfidence: number,
+  metrics: string,
+  source: string,
+): void {
+  const state = faultState(code);
+  ui.setFaultResult({
+    state,
+    codeText: `${faultLabelZh(code)}（${code}）`,
+    confidenceText: `置信度 ${confidence}% · 次优 ${faultLabelZh(runnerUp)} ${runnerUpConfidence}%`,
+    advice: faultAdviceZh(code),
+    metrics,
+    source,
+  });
+  ui.appendLog(
+    state === 'fault' ? 'warn' : 'ok',
+    `${source}诊断：${faultLabelZh(code)}（${code}，${confidence}%）`,
+  );
+}
+
+function showBoardFault(message: Extract<ControlMessage, { kind: 'fault' }>): void {
+  const code = faultCodeOf(message.code);
+  const runnerUp = faultCodeOf(message.runnerUp);
+  showFaultResult(
+    code,
+    message.confidence,
+    runnerUp,
+    message.runnerUpConfidence,
+    faultMetricsText({
+      rinOhm: message.rinOhm,
+      routOhm: message.routOhm,
+      gainMidDb: message.gainMidDb,
+      lowShapeDb: message.lowShapeDb,
+      hfDroopDb: message.hfDroopDb,
+      fLowHz: message.fLowHz,
+      fHighHz: message.fHighHz,
+    }),
+    '板载',
+  );
+}
+
+/** 用当前扫频 + 最近一次 R/O 在上位机独立复核。 */
+function runLocalFaultDiagnosis(quiet = false): FaultResult | null {
+  if (lastSweepResult === null) {
+    if (!quiet) {
+      ui.setFaultStatus('需要一次完整扫频；先点“启动扫频 S”或板载长按 KEY1', 'warn');
+    }
+    ui.setFaultLocal('没有扫频数据', 'warn');
+    return null;
+  }
+
+  const result = diagnoseFault(
+    {
+      rinOhm: lastRinOhm,
+      routOhm: lastRoutOhm,
+      points: lastSweepResult.points,
+    },
+    faultBaseline,
+  );
+  if (result === null) {
+    if (!quiet) {
+      ui.setFaultStatus('扫频点不足或增益全非法，无法诊断', 'warn');
+    }
+    ui.setFaultLocal('扫频点不足', 'warn');
+    return null;
+  }
+
+  const state = faultState(result.code);
+  ui.setFaultLocal(
+    `${faultLabelZh(result.code)}（${result.code}，${result.confidence}%）`,
+    state === 'fault' ? 'warn' : 'ok',
+  );
+  if (!quiet) {
+    showFaultResult(
+      result.code,
+      result.confidence,
+      result.runnerUp,
+      result.runnerUpConfidence,
+      faultMetricsText(result.features),
+      '主机',
+    );
+    if (lastRinOhm <= 0 || lastRoutOhm <= 0) {
+      ui.setFaultStatus('RIN/ROUT 未测，结论只基于扫频曲线', 'warn');
+    }
+  }
+  return result;
+}
+
+function handleFaultRun(): void {
+  if (demoMode) {
+    ui.setFaultStatus('演示模式不分析合成扫频；请连接实板后运行 F', 'warn');
+    ui.setFaultLocal('演示数据仅用于图表与导出', 'info');
+    return;
+  }
+
+  if (!serial.isConnected) {
+    runLocalFaultDiagnosis();
+    return;
+  }
+
+  ui.setFaultStatus('板载诊断中：RIN → ROUT → 快扫（约 1 s）…', 'info');
+  void sendCommand('F');
+}
+
+function handleFaultBaseline(): void {
+  if (demoMode) {
+    ui.setFaultStatus('演示模式没有真实基线；请连接实板后记录', 'warn');
+    return;
+  }
+  const result = runLocalFaultDiagnosis(true);
+  if (result === null) {
+    ui.setFaultStatus('需要一次完整扫频才能记录基线', 'warn');
+    return;
+  }
+  if (result.code !== 'NONE') {
+    ui.setFaultStatus(
+      `当前不是正常态（${faultLabelZh(result.code)}），未记录基线`,
+      'warn',
+    );
+    return;
+  }
+  faultBaseline = result.features;
+  ui.setFaultStatus('已记录正常基线；后续 C3 开路/翻倍按相对变化判断', 'ok');
+  ui.appendLog('ok', '已记录正常基线（仅本次页面会话）');
 }
 
 function handleControlMessage(message: ControlMessage): void {
@@ -317,6 +501,10 @@ function handleControlMessage(message: ControlMessage): void {
           ? `板载短按 #${message.count}：等待第二下（窗口 ${message.thresholdMs} ms）`
           : `板载短按 #${message.count}：间隔 ${message.intervalMs} ms / 窗口 ${message.thresholdMs} ms → ${message.pass ? '通过' : '太慢'}`,
       );
+      break;
+
+    case 'fault':
+      showBoardFault(message);
       break;
 
     case 'version':
@@ -435,6 +623,8 @@ function handleUnexpectedDisconnect(reason: string): void {
   restoreCompletedSweepUi();
   resetResistanceState();
   resetClickTestUi();
+  faultBaseline = null;
+  ui.resetFault();
 
   ui.setConnectionState('error', reason);
   ui.setCommandStatus(reason, 'error');
@@ -466,8 +656,10 @@ function prepareForNewSession(): void {
   lastRoutOhm = 0;
   clickTestActive = false;
   hostClickLastMs = null;
+  faultBaseline = null;
 
   ui.resetCounters();
+  ui.resetFault();
   ui.resetWaveform();
   ui.resetSweep();
   ui.setDeviceState('UNKNOWN');
@@ -610,6 +802,8 @@ async function closePort(reason: string): Promise<void> {
   restoreCompletedSweepUi();
   resetResistanceState();
   resetClickTestUi();
+  faultBaseline = null;
+  ui.resetFault();
 
   ui.setConnectionState('idle', '未连接');
   ui.setCommandStatus(reason, 'info');
@@ -989,6 +1183,10 @@ async function sendCommand(command: Command): Promise<void> {
       const raw = result.message === undefined ? '' : `（${result.message.raw}）`;
       ui.setCommandStatus(`${label} 失败：${result.error}`, 'error');
       ui.appendLog('error', `${label} 失败：${result.error}${raw}`);
+      if (command === 'F') {
+        ui.appendLog('warn', '固件不支持 F 或诊断启动失败，改用当前数据在本机诊断');
+        void runLocalFaultDiagnosis();
+      }
     }
   } catch (error) {
     const message = describeError(error);
@@ -1190,6 +1388,7 @@ const KEY_COMMANDS: Readonly<Record<string, Command | undefined>> = {
   r: 'R',
   o: 'O',
   a: 'A',
+  f: 'F',
   '?': '?',
   v: 'V',
 };
@@ -1287,6 +1486,8 @@ function bindEvents(): void {
   ui.clickTestToggleButton.addEventListener('click', () => {
     void handleClickTestToggle();
   });
+  ui.faultRunButton.addEventListener('click', handleFaultRun);
+  ui.faultBaselineButton.addEventListener('click', handleFaultBaseline);
   ui.clickTestPad.addEventListener('click', handleClickTestPad);
   ui.clickTestPad.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {

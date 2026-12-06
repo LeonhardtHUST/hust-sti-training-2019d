@@ -79,6 +79,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 | `W <fmin> <fmax> <points> <settle_ms>` | 设置下一次扫频的参数（§4.3） |
 | `D <ms>` | 设置 KEY1 双击判定窗口（§4.4） |
 | `T <0\|1>` | 进入 / 退出 KEY1 双击交互测试（§4.4） |
+| `F` | 启动一次自动故障诊断：RIN → ROUT → 快速扫频 → `@FAULT`（§4.5） |
 
 上位机一次只发一条命令，等待 `@OK` / `@ERR` / `@STATUS` / `@VERSION` 或 1 s 超时；
 未收到应答前禁用重复按钮。设备按命令首字母匹配 `@OK`，例如 `W` 命令的应答是
@@ -95,6 +96,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @OK W
 @OK D
 @OK T
+@OK F
 @ERR BUSY
 @ERR DDS
 @ERR SWEEP
@@ -105,9 +107,11 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @ERR CMD
 @ERR ARG
 @ERR RANGE
+@ERR NODATA
 @STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0
 @STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0
 @CLICK ms=320,thr=450,ok=1,n=2,first=0
+@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
 @VERSION 2019d/1
 ```
 
@@ -115,6 +119,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 - `@OK S`：扫频已启动。
 - `@OK R` / `@OK O`：输入/输出电阻测量已启动。
 - `@OK W` / `@OK D` / `@OK T`：对应配置已生效，随后设备会主动再发一条 `@STATUS`。
+- `@OK F`：自动诊断序列已启动；最终结果用异步 `@FAULT` 返回（§4.5）。
 - `@ERR BUSY`：采集、扫频或电阻测量正在进行，或上一帧尚未取走。
 - `@ERR DDS`：AD9959 未就绪（板级引脚未配置或初始化失败）。
 - `@ERR SWEEP` / `@ERR RIN` / `@ERR ROUT` / `@ERR ACQ`：对应动作启动失败。
@@ -122,6 +127,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 - `@ERR CMD`：未知命令或长行。
 - `@ERR ARG`：命令参数数量、格式或取值非法（如 `D 900`、`T 2`）。
 - `@ERR RANGE`：扫频参数超出固件允许范围（见 §4.3）。
+- `@ERR NODATA`：`F` 诊断时没有足够的扫频点或电阻结果。
 - `@STATUS`：状态、模式、已完成点数、总点数、截止频率、输入电阻、输出电阻、
   错误码、扫频配置、双击窗口与测试模式；未知数值一律 0。
 - `err` 只在测量进入 `ERROR` 时非 `NONE`：
@@ -129,6 +135,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
   `TIMEOUT` 单频点采集超时、`SIGNAL` 输入信号缺失或幅度非法、
   `RANGE` 频点范围/数量非法、`UNKNOWN` 未知错误。
 - 测量进入 `REPORT` / `ERROR` 时，设备主动发送一次 `@STATUS`，便于上位机不用轮询。
+- `@FAULT`：故障诊断结果，详见 §4.5。
 - `@VERSION`：固件标识。
 
 所有控制行以 `@` 开头；波形和 CSV 行不会以 `@` 开头。设备只在主循环中发送应答，
@@ -175,6 +182,58 @@ T 0        退出测试
   - `T 0` 也可由上位机退出。
 - `@CLICK` 的 `first=1` 表示测试模式内第一次短按，此时 `ms=0`、`ok=0`。
 - 上位机测试区还会用鼠标双击本地测量间隔，便于在没有板子时对照同一挡位。
+
+### 4.5 自动故障诊断 `F`
+
+```text
+F
+```
+
+设备收到 `F` 后自动执行：
+
+```text
+保存当前扫频配置
+→ RIN（FE 旁路 / 串 10k）
+→ ROUT（BE 空载 / 接 1k）
+→ SWEEP（31 点、5 ms，100 Hz–100 kHz，约 0.93 s）
+→ 特征提取 + 故障模板评分
+→ @FAULT
+→ 恢复原扫频配置，@STATUS 回到 IDLE
+```
+
+- `@OK F` 只表示诊断序列已启动；最终结果用 `@FAULT` 异步返回。
+- 诊断期间其他测量命令返回 `@ERR BUSY`；`A` 或长按 KEY1 可中止并恢复配置。
+- 诊断使用的快速扫频参数不会写回用户配置；`@STATUS` 最终仍显示用户原来的
+  `fmin` / `fmax` / `cfgpts` / `settle`。
+- 诊断前会保存一次正常态基线（RAM），用于 C3 开路/C2 翻倍的相对判断；
+  断电丢失。
+
+`@FAULT` 字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `code` | 故障码：`NONE`、`R1_OPEN`、`R1_SHORT`、…、`C3_DOUBLE`、`R2O_R4S`、`UNKNOWN` |
+| `conf` | 主候选置信度 0–100 |
+| `alt` | 次优候选故障码 |
+| `altconf` | 次优候选置信度 0–100 |
+| `flags` | 位掩码：1 = C1 翻倍不可观测，2 = 结果歧义，4 = 使用了基线 |
+| `rin` / `rout` | 诊断时的 1 kHz 输入/输出电阻，Ω；0 表示未测到 |
+| `mid` | 中频增益，0.01 dB 整数（`-5188` = −51.88 dB） |
+| `shape` | 低频滚降 `mid − gain(100 Hz)`，0.01 dB |
+| `hf` | 高频跌落 `gain(3 kHz) − gain(50 kHz)`，0.01 dB |
+| `fl` / `fh` | 低端/高端 −3 dB 频率，Hz；0 表示在扫频范围之外 |
+
+示例：
+
+```text
+@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
+```
+
+- `R2O_R4S` 表示 R2 开路与 R4 短路在当前端口上不可区分；上位机显示为合并项。
+- `flags & 1` 时正常结果会附带“C1 翻倍在 100 Hz 以上不可观测”的提示。
+- 老固件不认识 `F`，返回 `@ERR CMD`；上位机会退回用当前扫频数据在本机诊断。
+
+算法、模板和不可观测性的理论依据见 [被测放大器分析](DUT-ANALYSIS.md)。
 
 ## 5. 输入/输出电阻
 

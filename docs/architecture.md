@@ -6,8 +6,9 @@
 128x160 TFT，横屏 160x128，含扫频页）均已实现并接入主循环。
 软件五的 `dds`（AD9959 寄存器编码）、`dds_board`（PD0–PD4 位翻转，已启用）、
 `sweep_math`（对数频点/增益/截止频率/电阻公式）、`bode_fit`（TFT 用固定邻域
-局部二次稳健拟合）、`board_control`（FE/BE PhotoMOS）和 `measurement`（非阻塞扫频
-+ RIN/ROUT 两步测量）也已实现；实际幅度、通道增益与 PhotoMOS 吸合电流仍需上板标定。
+局部二次稳健拟合）、`board_control`（FE/BE PhotoMOS）、`measurement`（非阻塞扫频 + RIN/ROUT 两步测量）
+和 `fault_diag`（故障范式特征/模板评分）也已实现；实际幅度、通道增益、
+PhotoMOS 吸合电流与故障模板阈值仍需上板标定。
 接口仍可调整，动已完成模块前先核对它的调用方。
 
 ## 模块边界
@@ -49,6 +50,11 @@ bode_fit
   Software V 的纯计算：固定邻域局部二次回归 + bisquare 稳健重加权；
   不用动态内存，不依赖 HAL，可在主机上做 L2
 
+fault_diag
+  2019D 故障范式诊断：从 Rin/Rout 与扫频曲线提取中频增益、低频滚降、
+  高频跌落和截止频率，按 6 维模板评分；R2 开路/R4 短路合并为 R2O_R4S，
+  C1 翻倍标记为不可观测。纯计算、无 HAL、无动态内存，与上位机 TS 共用规则
+
 measurement
   Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis →
   board_control，支持 SWEEP / RIN / ROUT，并用 sweep_math 生成频点与派生量
@@ -63,7 +69,7 @@ host_link
 
 ```text
 main ──► key, acquisition, signal_analysis, ui, uart_stream, measurement, dds_board,
-         board_control, host_link
+         board_control, host_link, fault_diag
 measurement ──► dds, acquisition, signal_analysis, sweep_math, board_control
 dds_board ──► dds, xpulse.h（HAL 只出现在这一层）
 board_control ──► xpulse.h（HAL 只出现在这一层）
@@ -73,6 +79,7 @@ uart_stream ──► measurement（仅依赖结果结构体，用于 CSV）
 signal_analysis ──► acquisition（仅依赖采样帧视图）
 sweep_math ──► 无
 bode_fit ──► 无
+fault_diag ──► 无
 
 PC 浏览器（Web Serial） ──► USB CDC ──► host_link / uart_stream
 ```

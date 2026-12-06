@@ -193,6 +193,8 @@ static host_link_command_t host_link_parse_line(void)
         return has_arguments ? UNKNOWN : STATUS;
     case 'V':
         return has_arguments ? UNKNOWN : VERSION;
+    case 'F':
+        return has_arguments ? UNKNOWN : DIAGNOSE;
     case 'W':
         return host_link_parse_args(argument_start, end, 4U) ? SWEEP_CONFIG
                                                              : BAD_ARG;
@@ -367,6 +369,33 @@ void host_link_send_click(uint32_t interval_ms, uint32_t threshold_ms,
                                  (unsigned long)interval_ms,
                                  (unsigned long)threshold_ms, (unsigned)ok,
                                  (unsigned long)count, (unsigned)first));
+}
+
+void host_link_send_fault(const host_link_fault_t *fault)
+{
+    if (fault == NULL) {
+        return;
+    }
+
+    const char *code = (fault->code != NULL) ? fault->code : "UNKNOWN";
+    const char *alt = (fault->runner_up != NULL) ? fault->runner_up : "UNKNOWN";
+
+    char line[256];
+    host_link_send_line(line, sizeof(line),
+                        snprintf(line, sizeof(line),
+                                 "@FAULT code=%s,conf=%u,alt=%s,altconf=%u,"
+                                 "flags=%lu,rin=%lu,rout=%lu,mid=%ld,"
+                                 "shape=%ld,hf=%ld,fl=%lu,fh=%lu",
+                                 code, (unsigned)fault->confidence, alt,
+                                 (unsigned)fault->runner_up_confidence,
+                                 (unsigned long)fault->flags,
+                                 (unsigned long)fault->rin_ohm,
+                                 (unsigned long)fault->rout_ohm,
+                                 (long)fault->gain_mid_cdb,
+                                 (long)fault->low_shape_cdb,
+                                 (long)fault->hf_droop_cdb,
+                                 (unsigned long)fault->f_low_hz,
+                                 (unsigned long)fault->f_high_hz));
 }
 
 void host_link_send_version(const char *version)

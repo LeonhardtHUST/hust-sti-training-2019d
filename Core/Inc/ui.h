@@ -51,6 +51,31 @@ void ui_show_home(void);
 void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
                         bool have_interval, bool pass, uint32_t count);
 
+/** @brief 故障诊断页要显示的内容；字符串由调用方保证以 '\0' 结尾。 */
+typedef struct {
+    const char *label;
+    const char *alt_label;
+    uint8_t confidence;
+    uint8_t alt_confidence;
+    uint32_t rin_ohm;
+    uint32_t rout_ohm;
+    float gain_mid_db;
+    float low_shape_db;
+    float hf_droop_db;
+    bool ambiguous;
+    bool c1_unobservable;
+} ui_fault_view_t;
+
+/**
+ * @brief 显示故障诊断页：故障码、置信度、次优候选与关键特征。
+ * @param[in] view 诊断视图；NULL 时直接返回
+ * @note  长按 KEY1 返回首屏；短按不触发采集。
+ */
+void ui_show_fault(const ui_fault_view_t *view);
+
+/** @brief 当前是否处于故障诊断页。 */
+bool ui_fault_active(void);
+
 /**
  * @brief 显示扫频进度与当前频点。
  * @param[in] done    已完成点数

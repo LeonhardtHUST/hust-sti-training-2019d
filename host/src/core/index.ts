@@ -38,6 +38,30 @@ export {
 } from './sweep-config.ts';
 export type { DoubleClickLevel, SweepConfig, SweepPreset } from './sweep-config.ts';
 
+export {
+  FAULT_CODES,
+  FAULT_FLAG_AMBIGUOUS,
+  FAULT_FLAG_BASELINE,
+  FAULT_FLAG_C1_DOUBLE_UNOBSERVABLE,
+  FAULT_VALID_GAIN,
+  FAULT_VALID_HIGH,
+  FAULT_VALID_LOW,
+  FAULT_VALID_RIN,
+  FAULT_VALID_ROUT,
+  classifyFault,
+  diagnoseFault,
+  extractFaultFeatures,
+  faultAdviceZh,
+  faultLabelZh,
+} from './fault-diag.ts';
+export type {
+  FaultCode,
+  FaultFeatures,
+  FaultInput,
+  FaultPoint,
+  FaultResult,
+} from './fault-diag.ts';
+
 export { analyzeWaveform, toVolts } from './analysis/waveform.ts';
 export type { AnalysisConfig, WaveformAnalysis } from './analysis/waveform.ts';
 export { analyzeSweep } from './analysis/sweep.ts';

@@ -19,6 +19,7 @@ test('encodeCommand: 每条命令一行', () => {
   assert.equal(encodeCommand('R'), 'R\n');
   assert.equal(encodeCommand('O'), 'O\n');
   assert.equal(encodeCommand('A'), 'A\n');
+  assert.equal(encodeCommand('F'), 'F\n');
   assert.equal(encodeCommand('?'), '?\n');
   assert.equal(encodeCommand('V'), 'V\n');
 });
@@ -333,6 +334,40 @@ test('parseControlLine: @CLICK 按键测试事件', () => {
     first: false,
     raw: '@CLICK',
   });
+});
+
+test('parseControlLine: @FAULT 故障诊断结果', () => {
+  assert.deepEqual(
+    parseControlLine(
+      '@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0',
+    ),
+    {
+      kind: 'fault',
+      code: 'R1_OPEN',
+      confidence: 92,
+      runnerUp: 'R4_OPEN',
+      runnerUpConfidence: 89,
+      flags: 0,
+      rinOhm: 15000,
+      routOhm: 2000,
+      gainMidDb: -51.88,
+      lowShapeDb: 58.69,
+      hfDroopDb: -24.07,
+      fLowHz: 0,
+      fHighHz: 0,
+      raw: '@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0',
+    },
+  );
+
+  const minimal = parseControlLine('@fault code=c2_double');
+  assert.equal(minimal.kind, 'fault');
+  if (minimal.kind === 'fault') {
+    assert.equal(minimal.code, 'C2_DOUBLE');
+    assert.equal(minimal.confidence, 0);
+    assert.equal(minimal.runnerUp, 'UNKNOWN');
+    assert.equal(minimal.flags, 0);
+    assert.equal(minimal.gainMidDb, 0);
+  }
 });
 
 test('parseControlLine: @VERSION 与 unknown', () => {

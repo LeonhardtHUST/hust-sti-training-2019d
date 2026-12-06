@@ -42,4 +42,9 @@ echo "== test_bode_fit =="
     -lm -o "$BUILD/test_bode_fit"
 "$BUILD/test_bode_fit"
 
+echo "== test_fault_diag =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_fault_diag.c" "$ROOT/app/src/fault_diag.c" \
+    -lm -o "$BUILD/test_fault_diag"
+"$BUILD/test_fault_diag"
+
 echo "all host tests passed"

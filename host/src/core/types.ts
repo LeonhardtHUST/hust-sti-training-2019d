@@ -83,6 +83,23 @@ export type ControlMessage =
       first: boolean;
       raw: string;
     }
+  | {
+      /** 固件 F 命令的故障诊断结果。 */
+      kind: 'fault';
+      code: string;
+      confidence: number;
+      runnerUp: string;
+      runnerUpConfidence: number;
+      flags: number;
+      rinOhm: number;
+      routOhm: number;
+      gainMidDb: number;
+      lowShapeDb: number;
+      hfDroopDb: number;
+      fLowHz: number;
+      fHighHz: number;
+      raw: string;
+    }
   | { kind: 'version'; version: string; raw: string }
   | { kind: 'unknown'; raw: string };
 
@@ -97,7 +114,7 @@ export type RoutingEvent =
   | { type: 'ignored'; line: string };
 
 /** 固定单字符命令；带参数的命令见下方 Command 模板类型。 */
-export type SimpleCommand = 'C' | 'S' | 'R' | 'O' | 'A' | '?' | 'V';
+export type SimpleCommand = 'C' | 'S' | 'R' | 'O' | 'A' | 'F' | '?' | 'V';
 
 /**
  * 主机可以发送的命令。

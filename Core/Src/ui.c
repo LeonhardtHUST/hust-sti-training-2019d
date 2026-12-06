@@ -60,6 +60,8 @@ static bool s_sweep_progress_ready;
 
 /** @brief Bode 页状态：有效点、光标、拟合结果与当前高亮曲线。 */
 static bool     s_bode_active;
+/** @brief 故障诊断页激活标志；长按 KEY1 回首页。 */
+static bool     s_fault_active;
 static bool     s_bode_highlight_fit; /* false = 原始折线高亮，true = 拟合曲线高亮 */
 static uint32_t s_bode_count;
 static uint32_t s_bode_cursor;
@@ -600,6 +602,7 @@ void ui_bode_toggle_highlight(void)
 void ui_bode_leave(void)
 {
     s_bode_active = false;
+    s_fault_active = false;
 }
 
 void ui_init(void)
@@ -625,6 +628,7 @@ void ui_show_result(const sa_result_t *result)
     }
 
     ui_bode_leave();
+    s_fault_active = false;
     ui_clear_values();
     ui_draw_header();
     s_sweep_progress_ready = false;
@@ -664,6 +668,7 @@ void ui_show_home(void)
     }
 
     ui_bode_leave();
+    s_fault_active = false;
     ui_clear_values();
     ui_draw_header();
     s_sweep_progress_ready = false;
@@ -680,6 +685,7 @@ void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
     }
 
     ui_bode_leave();
+    s_fault_active = false;
     ui_clear_values();
     s_sweep_progress_ready = false;
 
@@ -720,6 +726,84 @@ void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "TEST MODE");
 }
 
+/** @brief 把 0.01 dB 整数格式化成 "-51.88" 这样的文本。 */
+static void ui_format_cdb(char *buffer, size_t size, int32_t cdb)
+{
+    const char *sign = (cdb < 0) ? "-" : "";
+    const int32_t magnitude = (cdb < 0) ? -cdb : cdb;
+    (void)snprintf(buffer, size, "%s%ld.%02ld", sign,
+                   (long)(magnitude / 100), (long)(magnitude % 100));
+}
+
+void ui_show_fault(const ui_fault_view_t *view)
+{
+    if (!s_ready || (view == NULL)) {
+        return;
+    }
+
+    ui_bode_leave();
+    s_fault_active = false;
+    ui_clear_values();
+    s_sweep_progress_ready = false;
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, 8U, "%-26.26s", "FAULT DIAG");
+
+    const char *label = (view->label != NULL) ? view->label : "UNKNOWN";
+    const char *alt = (view->alt_label != NULL) ? view->alt_label : "UNKNOWN";
+
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "%-17.17s %3u%%", label,
+              (unsigned)view->confidence);
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
+              "ALT %-13.13s %3u%%", alt, (unsigned)view->alt_confidence);
+
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+              "RIN %5lu  ROUT %5lu", (unsigned long)view->rin_ohm,
+              (unsigned long)view->rout_ohm);
+
+    char gain[20];
+    char shape[20];
+    char hf[20];
+    ui_format_cdb(gain, sizeof(gain), (int32_t)lroundf(view->gain_mid_db * 100.0f));
+    ui_format_cdb(shape, sizeof(shape), (int32_t)lroundf(view->low_shape_db * 100.0f));
+    ui_format_cdb(hf, sizeof(hf), (int32_t)lroundf(view->hf_droop_db * 100.0f));
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
+              "MID %s dB", gain);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
+              "LOW %s HF %s", shape, hf);
+
+    lcd_set_font(&s_lcd, FONT_1206,
+                 view->ambiguous ? YELLOW : LGRAY, BLACK);
+    if (view->c1_unobservable) {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+                  "C1x2 NOT OBSERVABLE");
+    } else if (view->ambiguous) {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+                  "RESULT AMBIGUOUS");
+    } else {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+                  "R1-R4 C1-C3 CHECKED");
+    }
+
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
+              "HOLD KEY1: BACK");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
+              "F: RIN ROUT SWEEP");
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "DIAG DONE");
+    s_fault_active = true;
+}
+
+bool ui_fault_active(void)
+{
+    return s_fault_active;
+}
+
 void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
 {
     if (!s_ready) {
@@ -727,6 +811,7 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
     }
 
     ui_bode_leave();
+    s_fault_active = false;
 
     const uint32_t percent = (total == 0U) ? 0U : ((done * 100U) / total);
 
@@ -799,6 +884,7 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
     }
 
     ui_bode_leave();
+    s_fault_active = false;
     ui_clear_values();
     ui_draw_header();
     s_sweep_progress_ready = false;

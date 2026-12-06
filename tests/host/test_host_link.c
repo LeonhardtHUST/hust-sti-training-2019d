@@ -86,6 +86,7 @@ static void test_parse_commands(void)
     expect_command("single A", "A\n", ABORT);
     expect_command("single ?", "?\n", STATUS);
     expect_command("single V", "V\n", VERSION);
+    expect_command("single F", "F\n", DIAGNOSE);
     expect_command("unknown X", "X\n", UNKNOWN);
     expect_command("lowercase c", "c\n", UNKNOWN);
     expect_command("two letters", "CC\n", UNKNOWN);
@@ -200,37 +201,91 @@ static void test_responses(void)
     host_link_send_version("2019d/1");
     expect_text("version", "@VERSION 2019d/1\n");
 
-    host_link_send_status("IDLE", "SWEEP", 0U, 0U, 0U, 0U, 0U, "NONE");
+    const host_link_status_t idle_status = {
+        .state = "IDLE", .mode = "SWEEP", .error = "NONE",
+        .f_min_hz = 100U, .f_max_hz = 100000U, .config_points = 61U,
+        .settle_ms = 10U, .double_click_ms = 450U, .click_test = 0U,
+    };
+    host_link_send_status(&idle_status);
     expect_text("status idle",
                 "@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,"
-                "rin_ohm=0,rout_ohm=0,err=NONE\n");
+                "rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,"
+                "settle=10,dbl=450,test=0\n");
 
-    host_link_send_status("SET_FREQ", "SWEEP", 12U, 61U, 3456U, 0U, 0U, "NONE");
+    const host_link_status_t run_status = {
+        .state = "SET_FREQ", .mode = "SWEEP", .error = "NONE",
+        .points = 12U, .target = 61U, .cutoff_hz = 3456U,
+        .f_min_hz = 100U, .f_max_hz = 100000U, .config_points = 61U,
+        .settle_ms = 10U, .double_click_ms = 450U, .click_test = 1U,
+    };
+    host_link_send_status(&run_status);
     expect_text("status running",
                 "@STATUS state=SET_FREQ,mode=SWEEP,points=12,target=61,"
-                "cutoff_hz=3456,rin_ohm=0,rout_ohm=0,err=NONE\n");
+                "cutoff_hz=3456,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,"
+                "fmax=100000,cfgpts=61,settle=10,dbl=450,test=1\n");
 
-    host_link_send_status("ERROR", "SWEEP", 61U, 61U, 4294967295U, 2064U, 0U,
-                          "SIGNAL");
+    const host_link_status_t error_status = {
+        .state = "ERROR", .mode = "SWEEP", .error = "SIGNAL",
+        .points = 61U, .target = 61U, .cutoff_hz = 4294967295U,
+        .rin_ohm = 2064U, .f_min_hz = 100U, .f_max_hz = 100000U,
+        .config_points = 61U, .settle_ms = 10U, .double_click_ms = 450U,
+    };
+    host_link_send_status(&error_status);
     expect_text("status max values",
                 "@STATUS state=ERROR,mode=SWEEP,points=61,target=61,"
-                "cutoff_hz=4294967295,rin_ohm=2064,rout_ohm=0,err=SIGNAL\n");
+                "cutoff_hz=4294967295,rin_ohm=2064,rout_ohm=0,err=SIGNAL,"
+                "fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0\n");
 
-    host_link_send_status("REPORT", "ROUT", 0U, 0U, 0U, 0U, 2818U, "NONE");
+    const host_link_status_t rout_status = {
+        .state = "REPORT", .mode = "ROUT", .error = "NONE",
+        .rout_ohm = 2818U, .f_min_hz = 100U, .f_max_hz = 100000U,
+        .config_points = 61U, .settle_ms = 10U, .double_click_ms = 450U,
+    };
+    host_link_send_status(&rout_status);
     expect_text("status resistance",
                 "@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,"
-                "rin_ohm=0,rout_ohm=2818,err=NONE\n");
+                "rin_ohm=0,rout_ohm=2818,err=NONE,fmin=100,fmax=100000,"
+                "cfgpts=61,settle=10,dbl=450,test=0\n");
 
-    host_link_send_status("UNKNOWN", "UNKNOWN", 4294967295U, 4294967295U,
-                          4294967295U, 4294967295U, 4294967295U, "TIMEOUT");
+    const host_link_status_t max_status = {
+        .state = "UNKNOWN", .mode = "UNKNOWN", .error = "TIMEOUT",
+        .points = 4294967295U, .target = 4294967295U,
+        .cutoff_hz = 4294967295U, .rin_ohm = 4294967295U,
+        .rout_ohm = 4294967295U, .f_min_hz = 4294967295U,
+        .f_max_hz = 4294967295U, .config_points = 4294967295U,
+        .settle_ms = 4294967295U, .double_click_ms = 4294967295U,
+        .click_test = 255U,
+    };
+    host_link_send_status(&max_status);
     expect_text("status absolute max",
                 "@STATUS state=UNKNOWN,mode=UNKNOWN,points=4294967295,"
                 "target=4294967295,cutoff_hz=4294967295,rin_ohm=4294967295,"
-                "rout_ohm=4294967295,err=TIMEOUT\n");
+                "rout_ohm=4294967295,err=TIMEOUT,fmin=4294967295,"
+                "fmax=4294967295,cfgpts=4294967295,settle=4294967295,"
+                "dbl=4294967295,test=255\n");
 
-    if (s_send_count != (before + 16U)) {
+    const host_link_fault_t fault = {
+        .code = "R1_OPEN", .runner_up = "R4_OPEN", .confidence = 92U,
+        .runner_up_confidence = 89U, .flags = 0U, .rin_ohm = 15000U,
+        .rout_ohm = 2000U, .gain_mid_cdb = -5188, .low_shape_cdb = 5869,
+        .hf_droop_cdb = -2407, .f_low_hz = 0U, .f_high_hz = 0U,
+    };
+    host_link_send_fault(&fault);
+    expect_text("fault",
+                "@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,"
+                "rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0\n");
+    const unsigned before_null = s_send_count;
+    host_link_send_fault(NULL);
+    if (s_send_count != before_null) {
+        printf("FAIL %-34s send_count changed on NULL\n", "fault null");
+        s_failures++;
+    } else {
+        printf("ok   %-34s no send\n", "fault null");
+    }
+
+    if (s_send_count != (before + 17U)) {
         printf("FAIL %-34s send_count=%u expected=%u\n", "send count", s_send_count,
-               before + 16U);
+               before + 17U);
         s_failures++;
     } else {
         printf("ok   %-34s send_count=%u\n", "send count", s_send_count);

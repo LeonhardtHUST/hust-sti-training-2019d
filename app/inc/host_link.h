@@ -40,6 +40,7 @@ typedef enum {
     SWEEP_CONFIG, /*!< 'W <fmin> <fmax> <points> <settle_ms>' */
     DOUBLE_CLICK, /*!< 'D <ms>' 设置双击窗口 */
     CLICK_TEST,   /*!< 'T <0|1>' 进入/退出按键交互测试 */
+    DIAGNOSE,     /*!< 'F' 启动一次自动故障诊断（RIN -> ROUT -> SWEEP） */
     BAD_ARG,      /*!< 已知命令但参数数量或格式错误 */
     UNKNOWN       /*!< 无法识别的命令或超长行 */
 } host_link_command_t;
@@ -69,6 +70,22 @@ typedef struct {
     uint32_t double_click_ms;
     uint8_t click_test;
 } host_link_status_t;
+
+/** @brief @FAULT 的完整内容；dB 字段以 0.01 dB 为单位，避免 %f。 */
+typedef struct {
+    const char *code;
+    const char *runner_up;
+    uint8_t confidence;
+    uint8_t runner_up_confidence;
+    uint32_t flags;
+    uint32_t rin_ohm;
+    uint32_t rout_ohm;
+    int32_t gain_mid_cdb;
+    int32_t low_shape_cdb;
+    int32_t hf_droop_cdb;
+    uint32_t f_low_hz;
+    uint32_t f_high_hz;
+} host_link_fault_t;
 
 /**
  * @brief 复位接收环形缓冲与行解析状态。
@@ -126,6 +143,13 @@ void host_link_send_status(const host_link_status_t *status);
  */
 void host_link_send_click(uint32_t interval_ms, uint32_t threshold_ms,
                           uint8_t ok, uint32_t count, uint8_t first);
+
+/**
+ * @brief 发送 "@FAULT code=...,conf=...,alt=...,..." 一行。
+ * @param[in] fault 诊断结果；字符串为 NULL 时用 UNKNOWN 兜底
+ * @note  只能在主循环调用；dB 字段按 0.01 dB 的整数输出。
+ */
+void host_link_send_fault(const host_link_fault_t *fault);
 
 /** @brief 发送 "@VERSION <version>\\n"；只能在主循环调用。 */
 void host_link_send_version(const char *version);

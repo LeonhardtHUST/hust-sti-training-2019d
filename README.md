@@ -21,6 +21,7 @@ L5 硬件测试范围，未在本次代码工作中冒充完成。
 
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
+- [被测放大器理论分析与故障范式](docs/DUT-ANALYSIS.md)
 - [架构说明](docs/architecture.md)
 - [引脚与接线总表](docs/PINOUT.md)
 - [上位机 USB CDC 协议](docs/HOST-PROTOCOL.md)
@@ -81,8 +82,9 @@ OpenOCD 看不到 ST-Link。二选一：
 ## 上位机
 
 浏览器上位机通过 Web Serial 直接打开板载 USB CDC，支持波形、扫频 Bode、
-输入/输出电阻、CSV 导出和 `C/S/R/O/A/?/V` 控制命令；扫频参数与 KEY1 双击窗口
-可在运行期用 `W` / `D` 下发，`T` 进入板载双击测试。Node 只负责本地静态服务器，
+输入/输出电阻、CSV 导出、故障诊断和 `C/S/R/O/A/?/V` 控制命令；扫频参数与
+KEY1 双击窗口可在运行期用 `W` / `D` 下发，`T` 进入板载双击测试，`F` 自动执行
+RIN → ROUT → 快扫并返回 `@FAULT`。Node 只负责本地静态服务器，
 不接触串口。
 
 ```bash

@@ -22,11 +22,13 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <math.h>
 #include <stdio.h>
 
 #include "acquisition.h"
 #include "board_control.h"
 #include "dds_board.h"
+#include "fault_diag.h"
 #include "host_link.h"
 #include "key.h"
 #include "measurement.h"
@@ -204,6 +206,187 @@ static void app_click_test_refresh(void)
                      app_click_have_last, app_click_last_ok, app_click_count);
 }
 
+/* ---- F 命令：RIN -> ROUT -> 快扫 -> 故障模板分类 ---------------------- */
+#define APP_DIAG_POINTS     31u
+#define APP_DIAG_SETTLE_MS  5u
+
+typedef enum {
+  APP_DIAG_IDLE = 0,
+  APP_DIAG_RIN,
+  APP_DIAG_ROUT,
+  APP_DIAG_SWEEP
+} app_diag_step_t;
+
+static app_diag_step_t app_diag_step;
+static measurement_sweep_config_t app_diag_saved_config;
+static bool app_diag_config_saved;
+static fault_diag_features_t app_diag_baseline;
+static bool app_diag_baseline_valid;
+static fault_diag_point_t app_diag_points[MEASUREMENT_MAX_POINTS];
+
+static void app_send_status(void);
+
+static uint32_t app_freq_hz_u32(float hz)
+{
+  return ((hz > 0.0f) && (hz < 1.0e9f)) ? (uint32_t)(hz + 0.5f) : 0U;
+}
+
+/** @brief 恢复 F 命令前的扫频配置；测量仍在推进时留到下一次再恢复。 */
+static void app_diag_restore_config(void)
+{
+  if (app_diag_config_saved && !measurement_is_active()) {
+    if (measurement_set_sweep_config(&app_diag_saved_config)) {
+      app_diag_config_saved = false;
+    }
+  }
+}
+
+/** @brief 中止诊断序列；调用方负责先 measurement_abort()。 */
+static void app_diag_cancel(void)
+{
+  app_diag_step = APP_DIAG_IDLE;
+  app_diag_restore_config();
+}
+
+/** @brief 启动 F 诊断：保存用户配置，换 31 点/5 ms 快扫，先测 Rin。 */
+static bool app_diag_begin(void)
+{
+  if ((app_diag_step != APP_DIAG_IDLE) ||
+      (measurement_state() != MEASUREMENT_IDLE) || app_click_test_active) {
+    return false;
+  }
+
+  app_diag_saved_config = measurement_sweep_config();
+  const measurement_sweep_config_t fast = {
+      .f_min_hz = MEASUREMENT_SWEEP_F_MIN_HZ,
+      .f_max_hz = MEASUREMENT_SWEEP_F_MAX_HZ,
+      .points = APP_DIAG_POINTS,
+      .settle_ms = APP_DIAG_SETTLE_MS,
+  };
+  if (!measurement_set_sweep_config(&fast)) {
+    return false;
+  }
+  app_diag_config_saved = true;
+
+  if (!measurement_start_mode(MEASUREMENT_MODE_RIN)) {
+    app_diag_restore_config();
+    return false;
+  }
+  app_diag_step = APP_DIAG_RIN;
+  return true;
+}
+
+/** @brief 把诊断结果同时送到 USB 和 TFT。 */
+static void app_diag_report_result(const fault_diag_result_t *result)
+{
+  const fault_diag_features_t *f = &result->features;
+
+  host_link_fault_t message = {
+      .code = fault_diag_code(result->code),
+      .runner_up = fault_diag_code(result->runner_up),
+      .confidence = result->confidence,
+      .runner_up_confidence = result->runner_up_confidence,
+      .flags = result->flags,
+      .rin_ohm = app_resistance_ohm_u32(f->rin_ohm),
+      .rout_ohm = app_resistance_ohm_u32(f->rout_ohm),
+      .gain_mid_cdb = (int32_t)lroundf(f->gain_mid_db * 100.0f),
+      .low_shape_cdb = (int32_t)lroundf(f->low_shape_db * 100.0f),
+      .hf_droop_cdb = (int32_t)lroundf(f->hf_droop_db * 100.0f),
+      .f_low_hz = app_freq_hz_u32(f->f_low_hz),
+      .f_high_hz = app_freq_hz_u32(f->f_high_hz),
+  };
+  host_link_send_fault(&message);
+
+  ui_fault_view_t view = {
+      .label = fault_diag_label(result->code),
+      .alt_label = fault_diag_label(result->runner_up),
+      .confidence = result->confidence,
+      .alt_confidence = result->runner_up_confidence,
+      .rin_ohm = message.rin_ohm,
+      .rout_ohm = message.rout_ohm,
+      .gain_mid_db = f->gain_mid_db,
+      .low_shape_db = f->low_shape_db,
+      .hf_droop_db = f->hf_droop_db,
+      .ambiguous = (result->flags & FAULT_FLAG_AMBIGUOUS) != 0U,
+      .c1_unobservable =
+          (result->flags & FAULT_FLAG_C1_DOUBLE_UNOBSERVABLE) != 0U,
+  };
+  ui_show_fault(&view);
+}
+
+/**
+ * @brief 诊断序列的 REPORT 处理：推进 RIN -> ROUT -> SWEEP，最后分类。
+ * @retval true  本次 REPORT 已被诊断序列消费（已 ack）
+ * @retval false 当前不在诊断序列
+ */
+static bool app_diag_handle_report(void)
+{
+  if (app_diag_step == APP_DIAG_IDLE) {
+    return false;
+  }
+
+  measurement_ack();
+
+  if (app_diag_step == APP_DIAG_RIN) {
+    app_diag_step = APP_DIAG_ROUT;
+    if (!measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
+      app_diag_cancel();
+      host_link_send_error("ROUT");
+    }
+    return true;
+  }
+
+  if (app_diag_step == APP_DIAG_ROUT) {
+    app_diag_step = APP_DIAG_SWEEP;
+    if (!measurement_start()) {
+      app_diag_cancel();
+      host_link_send_error("SWEEP");
+    }
+    return true;
+  }
+
+  /* SWEEP 完成：先把曲线发给上位机（Bode 图仍可用），再做模板分类。 */
+  const uint32_t count = measurement_point_count();
+  const measurement_point_t *points = measurement_points();
+  uint32_t point_count = 0U;
+  if ((points != NULL) && (count <= MEASUREMENT_MAX_POINTS)) {
+    for (uint32_t i = 0U; i < count; i++) {
+      if (!isfinite(points[i].gain_db)) {
+        continue;
+      }
+      app_diag_points[point_count].freq_hz = points[i].freq_hz;
+      app_diag_points[point_count].gain_db = points[i].gain_db;
+      point_count++;
+    }
+    (void)uart_stream_send_sweep_csv(points, count);
+  }
+
+  fault_diag_input_t input = {
+      .rin_ohm = measurement_input_resistance_ohm(),
+      .rout_ohm = measurement_output_resistance_ohm(),
+      .points = app_diag_points,
+      .point_count = point_count,
+  };
+  fault_diag_result_t result;
+  if (fault_diag_run(&input,
+                     app_diag_baseline_valid ? &app_diag_baseline : NULL,
+                     &result)) {
+    if (result.code == FAULT_NONE) {
+      app_diag_baseline = result.features;
+      app_diag_baseline_valid = true;
+    }
+    app_diag_report_result(&result);
+  } else {
+    host_link_send_error("NODATA");
+    ui_show_text("DIAG NO DATA");
+  }
+
+  app_diag_step = APP_DIAG_IDLE;
+  app_diag_restore_config();
+  app_send_status();
+  return true;
+}
+
 static void app_send_status(void)
 {
   const float cutoff = measurement_cutoff_hz();
@@ -335,6 +518,10 @@ int main(void)
           last_bode_click_ms = now_ms;
           bode_click_seen = true;
         }
+      } else if (app_diag_step != APP_DIAG_IDLE) {
+        /* 诊断序列进行中，短按不插入单次采集。 */
+      } else if (ui_fault_active()) {
+        /* 故障页短按不触发采集；长按返回首屏。 */
       } else if ((int32_t)(now_ms - click_suppress_until_ms) < 0) {
         /* 双击退出后的余波：本次短按忽略。 */
       } else if (measurement_state() == MEASUREMENT_IDLE) {
@@ -344,7 +531,14 @@ int main(void)
         }
       }
     } else if (key_event == KEY_EVENT_SWEEP) {
-      if (ui_bode_active()) {
+      if (app_diag_step != APP_DIAG_IDLE) {
+        measurement_abort();
+        app_diag_cancel();
+        ui_show_home();
+        app_send_status();
+      } else if (ui_fault_active()) {
+        ui_show_home();
+      } else if (ui_bode_active()) {
         ui_bode_toggle_highlight();
       } else {
         ui_bode_leave();
@@ -371,7 +565,8 @@ int main(void)
     switch (host_link_poll()) {
     case CAPTURE:
       /* 只有测量空闲时才允许启动单次采集，避免和扫频抢同一帧数据。 */
-      if (measurement_state() != MEASUREMENT_IDLE) {
+      if ((measurement_state() != MEASUREMENT_IDLE) ||
+          (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
       } else {
         ui_bode_leave();
@@ -386,7 +581,7 @@ int main(void)
       }
       break;
     case SWEEP:
-      if (measurement_is_active()) {
+      if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
       } else if (!dds_board_is_ready()) {
         host_link_send_error("DDS");
@@ -398,7 +593,7 @@ int main(void)
       }
       break;
     case RIN:
-      if (measurement_is_active()) {
+      if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
       } else if (!dds_board_is_ready()) {
         host_link_send_error("DDS");
@@ -410,7 +605,7 @@ int main(void)
       }
       break;
     case ROUT:
-      if (measurement_is_active()) {
+      if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
       } else if (!dds_board_is_ready()) {
         host_link_send_error("DDS");
@@ -421,10 +616,23 @@ int main(void)
         host_link_send_error("ROUT");
       }
       break;
+    case DIAGNOSE:
+      if (app_diag_step != APP_DIAG_IDLE ||
+          (measurement_state() != MEASUREMENT_IDLE) || app_click_test_active) {
+        host_link_send_error("BUSY");
+      } else if (!dds_board_is_ready()) {
+        host_link_send_error("DDS");
+      } else if (app_diag_begin()) {
+        host_link_send_ok("F");
+      } else {
+        host_link_send_error("RANGE");
+      }
+      break;
     case ABORT:
       ui_bode_leave();
       measurement_abort();
       acq_reset();
+      app_diag_cancel();
       host_link_send_ok("A");
       break;
     case STATUS:
@@ -441,7 +649,7 @@ int main(void)
       config.f_max_hz = incoming.f_max_hz;
       config.points = incoming.points;
       config.settle_ms = incoming.settle_ms;
-      if (measurement_is_active()) {
+      if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
       } else if (!measurement_set_sweep_config(&config)) {
         host_link_send_error("RANGE");
@@ -473,7 +681,7 @@ int main(void)
         break;
       }
       if (value != 0U) {
-        if (measurement_is_active()) {
+        if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
           host_link_send_error("BUSY");
           break;
         }
@@ -519,28 +727,36 @@ int main(void)
 
     const measurement_state_t ui_state = measurement_state();
     if (ui_state == MEASUREMENT_REPORT) {
-      if (measurement_mode() == MEASUREMENT_MODE_SWEEP) {
-        /* 有效点足够时直接进入 Bode 页（含淡色拟合曲线）；否则退回数值摘要。 */
-        if (!ui_show_sweep_bode(measurement_points(), progress_count,
-                                measurement_mid_gain_db(),
-                                measurement_cutoff_hz())) {
-          ui_show_sweep_summary(measurement_mid_gain_db(),
-                                measurement_cutoff_hz(), progress_count);
-        }
-        (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
+      if (app_diag_handle_report()) {
+        /* F 诊断序列已消费本次 REPORT 并推进到 RIN/ROUT/SWEEP 的下一步。 */
       } else {
-        ui_show_text((measurement_mode() == MEASUREMENT_MODE_RIN) ? "RIN DONE"
-                                                                  : "ROUT DONE");
-      }
+        if (measurement_mode() == MEASUREMENT_MODE_SWEEP) {
+          /* 有效点足够时直接进入 Bode 页（含淡色拟合曲线）；否则退回数值摘要。 */
+          if (!ui_show_sweep_bode(measurement_points(), progress_count,
+                                  measurement_mid_gain_db(),
+                                  measurement_cutoff_hz())) {
+            ui_show_sweep_summary(measurement_mid_gain_db(),
+                                  measurement_cutoff_hz(), progress_count);
+          }
+          (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
+        } else {
+          ui_show_text((measurement_mode() == MEASUREMENT_MODE_RIN) ? "RIN DONE"
+                                                                    : "ROUT DONE");
+        }
 
-      /* REPORT / ERROR 时主动上报一次完整状态，上位机不用轮询；
-       * last_reported_state 防止同一状态每轮重复发送，回到 IDLE 后重置。 */
-      if (last_reported_state != MEASUREMENT_REPORT) {
-        last_reported_state = MEASUREMENT_REPORT;
-        app_send_status();
+        /* REPORT / ERROR 时主动上报一次完整状态，上位机不用轮询；
+         * last_reported_state 防止同一状态每轮重复发送，回到 IDLE 后重置。 */
+        if (last_reported_state != MEASUREMENT_REPORT) {
+          last_reported_state = MEASUREMENT_REPORT;
+          app_send_status();
+        }
+        measurement_ack();
       }
-      measurement_ack();
     } else if (ui_state == MEASUREMENT_ERROR) {
+      const bool diag_error = (app_diag_step != APP_DIAG_IDLE);
+      if (diag_error) {
+        app_diag_cancel();
+      }
       const app_error_text_t *error_text =
           app_measurement_error_text(measurement_error());
       char title[16];
@@ -553,6 +769,9 @@ int main(void)
         app_send_status();
       }
       measurement_ack();
+      if (diag_error) {
+        ui_show_text("DIAG ABORT");
+      }
     } else {
       if (ui_state == MEASUREMENT_IDLE) {
         last_reported_state = MEASUREMENT_IDLE;
