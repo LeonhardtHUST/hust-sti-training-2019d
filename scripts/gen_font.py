@@ -146,25 +146,25 @@ def render_glyph_mono(face: freetype.Face, ch: str, size_px: int,
 
 
 def custom_zero_mono() -> bytes:
-    """A plain 6x8 oval zero: no slash, no dot, no horizontal bar."""
+    """A 5x8 slashed zero, same width as the other digits."""
     rows = [
-        ".####.",
-        "#....#",
-        "#....#",
-        "#....#",
-        "#....#",
-        "#....#",
-        "#....#",
-        ".####.",
+        ".###.",
+        "#...#",
+        "#..##",
+        "#.#.#",
+        "##..#",
+        "#...#",
+        "#...#",
+        ".###.",
     ]
-    cell = bytearray(6 * CELL_H)  # 1 byte per row, 6 bits used
+    cell = bytearray(6 * CELL_H)  # one byte per row, 6 bits used
     top = 1
     for row, pattern in enumerate(rows):
         value = 0
         for col, ch in enumerate(pattern):
             if ch == "#":
                 value |= 1 << (7 - col)
-        cell[(top + row)] = value
+        cell[top + row] = value
     return bytes(cell)
 
 
@@ -182,7 +182,7 @@ def emit_face(name: str, source: pathlib.Path, size_px: int, baseline_px: int,
             advance, width, data = render_glyph_mono(face, ch, size_px,
                                                       baseline_px, fixed_advance)
             if cp == 0x30:
-                width = 6
+                width = 5
                 advance = 6
                 data = custom_zero_mono()
         else:

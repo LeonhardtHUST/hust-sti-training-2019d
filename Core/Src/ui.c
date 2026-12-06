@@ -318,8 +318,10 @@ static void ui_bode_compute_range(float min_gain, float max_gain)
     s_bode_bottom_db = bottom;
 }
 
-/** @brief 画一条由所有有效点组成的折线；thickness=2 时向下加粗 1 px。 */
-static void ui_bode_draw_polyline(const float *values, uint16_t color, uint8_t thickness)
+/** @brief 画一条由所有有效点组成的折线；thickness=2 时向下加粗 1 px。
+ *  @param smooth true = 拟合曲线，使用 Wu 抗锯齿；false = 原始折线，硬边。 */
+static void ui_bode_draw_polyline(const float *values, uint16_t color,
+                                  uint8_t thickness, bool smooth)
 {
     bool started = false;
     uint16_t previous_x = 0U;
@@ -336,9 +338,16 @@ static void ui_bode_draw_polyline(const float *values, uint16_t color, uint8_t t
         const uint16_t y = ui_bode_y_for_gain(values[index]);
         const uint16_t y2 = (y < UI_BODE_Y1) ? (uint16_t)(y + 1U) : y;
         if (started) {
-            lcd_draw_line(&s_lcd, previous_x, previous_y, x, y, color);
-            if (thickness > 1U) {
-                lcd_draw_line(&s_lcd, previous_x, previous_y2, x, y2, color);
+            if (smooth) {
+                lcd_draw_line_aa(&s_lcd, previous_x, previous_y, x, y, color);
+                if (thickness > 1U) {
+                    lcd_draw_line_aa(&s_lcd, previous_x, previous_y2, x, y2, color);
+                }
+            } else {
+                lcd_draw_line(&s_lcd, previous_x, previous_y, x, y, color);
+                if (thickness > 1U) {
+                    lcd_draw_line(&s_lcd, previous_x, previous_y2, x, y2, color);
+                }
             }
         }
         previous_x = x;
@@ -406,11 +415,11 @@ static void ui_bode_draw_plot(void)
     /* 先画暗淡曲线，再画高亮曲线：重叠时高亮线压在上面。
      * 默认高亮原始测量折线；长按切换后改为高亮拟合曲线。 */
     if (s_bode_highlight_fit) {
-        ui_bode_draw_polyline(s_bode_gain_db, UI_BODE_COLOR_RAW_DIM, 1U);
-        ui_bode_draw_polyline(s_bode_fit_db, UI_BODE_COLOR_FIT_HL, 2U);
+        ui_bode_draw_polyline(s_bode_gain_db, UI_BODE_COLOR_RAW_DIM, 1U, false);
+        ui_bode_draw_polyline(s_bode_fit_db, UI_BODE_COLOR_FIT_HL, 2U, true);
     } else {
-        ui_bode_draw_polyline(s_bode_fit_db, UI_BODE_COLOR_FIT_DIM, 1U);
-        ui_bode_draw_polyline(s_bode_gain_db, UI_BODE_COLOR_RAW_HL, 2U);
+        ui_bode_draw_polyline(s_bode_fit_db, UI_BODE_COLOR_FIT_DIM, 1U, true);
+        ui_bode_draw_polyline(s_bode_gain_db, UI_BODE_COLOR_RAW_HL, 2U, false);
     }
 
     /* 红色光标竖线与 5×5 方块。 */

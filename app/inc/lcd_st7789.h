@@ -106,6 +106,8 @@ void lcd_show_char(lcd *plcd, uint16_t x, uint16_t y, uint16_t chr);
 void lcd_show_string(lcd *plcd, uint16_t x, uint16_t y, const char *p);
 void lcd_print(lcd *plcd, uint16_t x, uint16_t y, const char *fmt, ...);
 void lcd_draw_line(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
+/** @brief 抗锯齿直线；只用于拟合曲线，原始折线用 lcd_draw_line。 */
+void lcd_draw_line_aa(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
 void lcd_draw_rectangle(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
 void lcd_fill(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);
 void lcd_set_font(lcd *plcd, font_type type, uint16_t front_color, uint16_t back_color);

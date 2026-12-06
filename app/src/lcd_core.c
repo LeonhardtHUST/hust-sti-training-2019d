@@ -650,8 +650,8 @@ static void lcd_plot_endpoint(lcd *plcd, bool steep, int x, int y,
 }
 
 /** @brief Xiaolin Wu 抗锯齿直线（帧缓冲模式）。 */
-static void lcd_draw_line_aa(lcd *plcd, int x0, int y0, int x1, int y1,
-                             uint16_t color)
+static void lcd_draw_line_aa_impl(lcd *plcd, int x0, int y0, int x1, int y1,
+                                  uint16_t color)
 {
     const bool steep = abs(y1 - y0) > abs(x1 - x0);
     if (steep) {
@@ -766,12 +766,39 @@ void lcd_fill(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uin
 void lcd_draw_line(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color)
 {
     if (plcd->frame_buffer != NULL) {
-        lcd_draw_line_aa(plcd, (int)x1, (int)y1, (int)x2, (int)y2, color);
+        int x0 = (int)x1;
+        int y0 = (int)y1;
+        const int x1i = (int)x2;
+        const int y1i = (int)y2;
+        const int dx = abs(x1i - x0);
+        const int sx = (x0 < x1i) ? 1 : -1;
+        const int dy = -abs(y1i - y0);
+        const int sy = (y0 < y1i) ? 1 : -1;
+        int err = dx + dy;
+        const uint16_t pitch = plcd->hw->width;
+        for (;;) {
+            if ((x0 >= 0) && (y0 >= 0) && (x0 < (int)plcd->hw->width) &&
+                (y0 < (int)plcd->hw->height)) {
+                plcd->frame_buffer[(uint32_t)y0 * pitch + (uint16_t)x0] = color;
+            }
+            if ((x0 == x1i) && (y0 == y1i)) {
+                break;
+            }
+            const int e2 = 2 * err;
+            if (e2 >= dy) {
+                err += dy;
+                x0 += sx;
+            }
+            if (e2 <= dx) {
+                err += dx;
+                y0 += sy;
+            }
+        }
         const int min_x = ((int)x1 < (int)x2) ? (int)x1 : (int)x2;
         const int max_x = ((int)x1 > (int)x2) ? (int)x1 : (int)x2;
         const int min_y = ((int)y1 < (int)y2) ? (int)y1 : (int)y2;
         const int max_y = ((int)y1 > (int)y2) ? (int)y1 : (int)y2;
-        lcd_mark_dirty(plcd, min_x, min_y, max_x + 1, max_y + 1);
+        lcd_mark_dirty(plcd, min_x, min_y, max_x, max_y);
         lcd_present(plcd);
         return;
     }
@@ -822,6 +849,22 @@ void lcd_draw_line(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2
             pos_y += incy;
         }
     }
+}
+
+void lcd_draw_line_aa(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
+                      uint16_t color)
+{
+    if (plcd->frame_buffer == NULL) {
+        lcd_draw_line(plcd, x1, y1, x2, y2, color);
+        return;
+    }
+    lcd_draw_line_aa_impl(plcd, (int)x1, (int)y1, (int)x2, (int)y2, color);
+    const int min_x = ((int)x1 < (int)x2) ? (int)x1 : (int)x2;
+    const int max_x = ((int)x1 > (int)x2) ? (int)x1 : (int)x2;
+    const int min_y = ((int)y1 < (int)y2) ? (int)y1 : (int)y2;
+    const int max_y = ((int)y1 > (int)y2) ? (int)y1 : (int)y2;
+    lcd_mark_dirty(plcd, min_x, min_y, max_x + 1, max_y + 1);
+    lcd_present(plcd);
 }
 
 void lcd_draw_rectangle(lcd *plcd, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color)

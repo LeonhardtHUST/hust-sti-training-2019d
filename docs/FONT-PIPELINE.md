@@ -59,13 +59,14 @@ UI（Core/Src/ui.c）       HarmonyOS 标题/故障页 + JetBrains 等宽数值
 绘制先写内存，`lcd_present()` 只把脏矩形按 RGB565 大端发给屏幕：
 
 - `lcd_fill` / `lcd_draw_point`：直接写帧缓冲，合并脏矩形；
-- `lcd_draw_line`：帧缓冲模式下走 Xiaolin Wu 抗锯齿直线，按覆盖率混合；
+- `lcd_draw_line`：原始测量折线，帧缓冲模式下仍走硬边 Bresenham；
+- `lcd_draw_line_aa`：仅拟合曲线使用 Xiaolin Wu 抗锯齿；
 - `lcd_show_string`：UTF-8 混排，ASCII 用 JetBrains、中文用 HarmonyOS；
 - `lcd_show_text`：强制 HarmonyOS 比例字体（标题、中文短语）；
 - `lcd_begin_batch` / `lcd_end_batch`：Bode 页一次提交，避免每条线都
   触发一次 SPI 传输。
 
-RAM 从 22.6 KB 增加到 63576 B（128 KB 的 48.5%），Flash 为 100528 B
+RAM 从 22.6 KB 增加到 63576 B（128 KB 的 48.5%），Flash 为 100800 B
 （512 KB 的 19.2%，含字库与故障诊断）。SPI 仍按脏矩形传输，静态页面
 不会每帧重发整屏。
 
@@ -106,8 +107,8 @@ python3 scripts/gen_font.py
 - 新增中文后必须把汉字补进 `assets/fonts/ui_chars.txt`，再重新生成；
 - 结果页数值列固定为 `9 字符标签 + 6 字符右对齐数值 + 3 字符左对齐单位`，
   保证 mV/deg/dB 从同一列开始；
-- mono 面的 `0` 使用自绘 6×8 椭圆，不带斜线、圆点或横杠，避免在 1-bit
-  下被看成 θ；
+- mono 面的 `0` 使用自绘 5×8 **斜线零**（`/`），与其它数字同宽；
+  不再使用会看成 `-`/`θ` 的横杠或大椭圆；
 - `FONT_1206/1608/2412/3216` 旧 1bpp 字模仍保留为回退，UI 已不再使用。
 
 ## 6. L5 实板待验证
@@ -115,7 +116,7 @@ python3 scripts/gen_font.py
 - 1-bit ASCII 在实板上是否足够锐利、是否有锯齿感；
 - 12 px HarmonyOS Medium 8-bit 灰度的中文可读性、断行与 12 px 行距；
 - 10 px JetBrains Mono Regular 的 6 px 步进是否与原 6×12 字模对齐；
-- Wu 抗锯齿曲线在 SPI 刷新下的实际观感与扫频页刷新时间；
+- 原始折线硬边 + 拟合曲线抗锯齿的实际观感与扫频页刷新时间；
 - 40 KB 帧缓冲对栈/堆余量和 DMA/USB 并发的影响（当前为静态数组，
   不占栈）；
 - 若 1-bit ASCII 太硬，可把 mono 面改回 `FT_LOAD_TARGET_LIGHT` 的 8-bit 灰度；若中文仍糊，优先考虑换 320×240 的 2.0 寸屏，而不是继续加 AA。

@@ -258,8 +258,8 @@ F
 - **L2**：`./tests/host/run.sh` 编译 `fault_diag.c` 并跑 14 个故障态 +
   C1 翻倍 + 基线 + 特征提取 + 空输入，全部通过；`host` 的 74 项
   `node:test`（含 7 项故障诊断）全部通过。
-- **L3**：`pio run` SUCCESS，RAM 63576 B / FLASH 100528 B
-  （PlatformIO 62040 B / 100028 B）。
+- **L3**：`pio run` SUCCESS，RAM 63576 B / FLASH 100800 B
+  （PlatformIO 62040 B / 100300 B）。
 - **未做 L5**：模板区间来自标称网表，实板的 β、Vcc、通道增益、C3 实际
   容值和 100 kHz 增益重复性都需要实测后微调。尤其 `C3 开路` 的 1.2 dB
   差异接近噪声底，必须先用“记录正常基线”确认重复性。

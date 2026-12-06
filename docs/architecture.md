@@ -26,7 +26,7 @@ uart_stream
 ui
   LCD 呈现：初始化屏幕、显示数值/状态/Bode 页，不参与业务计算；
   幅频拟合由纯 C 的 bode_fit 提供，ui 只负责把结果画成淡色曲线；
-  文字经 ui_text 做子像素/灰度抗锯齿，曲线经帧缓冲 Wu 抗锯齿绘制
+  文字经 ui_text 做 1-bit/灰度抗锯齿；原始折线硬边绘制，仅拟合曲线走 Wu 抗锯齿
 
 ui_text
   RGB565 画布上的 UTF-8 字形查找与 4-bit 子像素 alpha 混合；

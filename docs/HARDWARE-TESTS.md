@@ -16,10 +16,10 @@
 | --- | --- |
 | 命令 | `scripts/flash-windows.sh` 与 `scripts/flash-wsl.sh`（即 `pnpm flash` 的入口；WSL 构建 + Windows OpenOCD） |
 | 探针 | STLINK V2J35S7（API v2，VID:PID `0483:3748`） |
-| 目标电压 | 约 4.85 V（五次烧写：4.855703 / 4.852520 / 约 4.85 / 约 4.85 / 约 4.85） |
+| 目标电压 | 约 4.85 V（六次烧写：4.855703 / 4.852520 / 约 4.85 ×4） |
 | 芯片 | STM32G47/G48xx，512 KiB Flash，dual-bank，RDP level 0 |
-| 结果 | 五次均 `** Programming Finished **`、`** Verified OK **`、`** Resetting Target **` |
-| 镜像 | 最新一次 100528 B Flash（1-bit mono + 8-bit 灰度中文 + 单位列对齐 + 故障诊断 UI） |
+| 结果 | 六次均 `** Programming Finished **`、`** Verified OK **`、`** Resetting Target **` |
+| 镜像 | 最新一次 100800 B Flash（1-bit mono 斜线零 + 8-bit 灰度中文 + 单位列对齐） |
 | 字体设置 | JetBrains Maple Mono Regular 10 px（1-bit）+ HarmonyOS Sans SC Medium 12 px（8-bit 灰度，FreeType hint） |
 
 这次只证明**镜像写入与校验**成功，不等价于功能验收。上电后的 LCD 方向/颜色、
