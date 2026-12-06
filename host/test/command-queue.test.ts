@@ -156,6 +156,39 @@ test('CommandQueue: 不匹配的应答不消费', async () => {
   expectSuccess(await pending);
 });
 
+test('CommandQueue: W/D/T 带参数命令按首字母匹配 @OK', async () => {
+  const transport = new FakeTransport();
+  const queue = new CommandQueue(transport);
+
+  const sweepPending = queue.send('W 100 100000 61 10');
+  assert.deepEqual(transport.written, ['W 100 100000 61 10\n']);
+  assert.equal(queue.handleLine('@OK C'), false);
+  assert.equal(queue.handleLine('@OK W'), true);
+  expectSuccess(await sweepPending);
+
+  const dblPending = queue.send('D 450');
+  assert.equal(queue.handleLine('@OK D'), true);
+  expectSuccess(await dblPending);
+
+  const testPending = queue.send('T 1');
+  assert.equal(queue.handleLine('@OK T'), true);
+  const test = expectSuccess(await testPending);
+  assert.equal(test.command, 'T 1');
+});
+
+test('CommandQueue: @CLICK 不消费在途命令', async () => {
+  const transport = new FakeTransport();
+  const queue = new CommandQueue(transport);
+
+  const pending = queue.send('?');
+  assert.equal(
+    queue.handleLine('@CLICK ms=320,thr=450,ok=1,n=2,first=0'),
+    false,
+  );
+  assert.equal(queue.handleLine('@STATUS state=IDLE,test=1'), true);
+  expectSuccess(await pending);
+});
+
 test('CommandQueue: 串行发送，前一条应答后才写下一行', async () => {
   const transport = new FakeTransport();
   const queue = new CommandQueue(transport);

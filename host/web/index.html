@@ -127,6 +127,66 @@
         </div>
       </section>
 
+      <section class="panel tuning-panel">
+        <div class="panel-head">
+          <h2>扫频与按键配置</h2>
+          <span class="meta">运行期经 USB 下发；断电恢复固件默认值</span>
+        </div>
+
+        <div class="tuning-grid">
+          <div class="tuning-block">
+            <h3>扫频参数</h3>
+            <label class="field">
+              <span>预设</span>
+              <select id="sweep-preset"></select>
+            </label>
+            <div class="tuning-row">
+              <label class="field">
+                <span>起始 Hz</span>
+                <input id="sweep-fmin" type="number" inputmode="numeric" min="100" max="100000" step="1" value="100" />
+              </label>
+              <label class="field">
+                <span>终止 Hz</span>
+                <input id="sweep-fmax" type="number" inputmode="numeric" min="100" max="100000" step="1" value="100000" />
+              </label>
+              <label class="field">
+                <span>点数</span>
+                <input id="sweep-points-config" type="number" inputmode="numeric" min="2" max="128" step="1" value="61" />
+              </label>
+              <label class="field">
+                <span>稳定等待 ms</span>
+                <input id="sweep-settle" type="number" inputmode="numeric" min="1" max="200" step="1" value="10" />
+              </label>
+            </div>
+            <p id="sweep-estimate" class="hint">—</p>
+            <button id="sweep-apply" class="command" type="button" disabled>
+              <span>下发扫频参数</span><kbd>W</kbd>
+            </button>
+          </div>
+
+          <div class="tuning-block">
+            <h3>双击速度与交互测试</h3>
+            <label class="field">
+              <span>双击窗口</span>
+              <select id="double-click-select"></select>
+            </label>
+            <div class="button-row">
+              <button id="double-click-apply" class="command" type="button" disabled>
+                <span>下发双击窗口</span><kbd>D</kbd>
+              </button>
+              <button id="click-test-toggle" class="command" type="button" disabled>
+                <span>进入板载测试</span><kbd>T</kbd>
+              </button>
+            </div>
+            <div id="click-test-pad" class="click-test-pad" role="button" tabindex="0">
+              <strong id="click-test-result">双击这里测试</strong>
+              <span id="click-test-detail">主机侧鼠标双击与板载 KEY1 的间隔都会显示</span>
+            </div>
+            <p id="click-test-device" class="hint">板载：未收到 @CLICK（需先进入测试模式）</p>
+          </div>
+        </div>
+      </section>
+
       <section class="charts">
         <article class="panel chart-panel">
           <div class="panel-head">

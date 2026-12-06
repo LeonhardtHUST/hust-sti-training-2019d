@@ -76,6 +76,14 @@ static void MX_SPI2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+/* 上位机按键测试模式：记录 KEY1 短按间隔，TFT 与 @CLICK 同步显示。 */
+static bool app_click_test_active;
+static bool app_click_have_last;
+static bool app_click_last_ok;
+static uint32_t app_click_last_ms;
+static uint32_t app_click_last_interval_ms;
+static uint32_t app_click_count;
+
 /* 状态 / 模式文本和 @STATUS 组装放在 USER CODE 块里，重新生成不会覆盖。 */
 static const char *app_measurement_state_text(measurement_state_t state)
 {
@@ -162,20 +170,66 @@ static uint32_t app_resistance_ohm_u32(float ohm)
   return ((ohm > 0.0f) && (ohm < 1.0e9f)) ? (uint32_t)ohm : 0U;
 }
 
+/** @brief 记录测试模式内的一次短按，并同步 LCD 与上位机。 */
+static void app_click_test_note_click(void)
+{
+  const uint32_t now_ms = HAL_GetTick();
+  const bool have_previous = app_click_have_last;
+  uint32_t interval_ms = 0U;
+  bool pass = false;
+
+  if (have_previous) {
+    interval_ms = now_ms - app_click_last_ms;
+    pass = (interval_ms <= key_double_click_ms());
+  }
+
+  app_click_last_ms = now_ms;
+  app_click_have_last = true;
+  app_click_last_interval_ms = interval_ms;
+  app_click_last_ok = pass;
+  app_click_count++;
+
+  ui_show_click_test(key_double_click_ms(), interval_ms, have_previous, pass,
+                     app_click_count);
+  host_link_send_click(interval_ms, key_double_click_ms(), pass ? 1U : 0U,
+                       app_click_count, have_previous ? 0U : 1U);
+}
+
+/** @brief 双击阈值变化后，用新阈值重画测试页（不改变已记录的间隔）。 */
+static void app_click_test_refresh(void)
+{
+  app_click_last_ok = app_click_have_last &&
+                      (app_click_last_interval_ms <= key_double_click_ms());
+  ui_show_click_test(key_double_click_ms(), app_click_last_interval_ms,
+                     app_click_have_last, app_click_last_ok, app_click_count);
+}
+
 static void app_send_status(void)
 {
   const float cutoff = measurement_cutoff_hz();
   const uint32_t cutoff_hz =
       ((cutoff > 0.0f) && (cutoff < 1.0e9f)) ? (uint32_t)cutoff : 0U;
   const app_error_text_t *error_text = app_measurement_error_text(measurement_error());
+  const measurement_sweep_config_t config = measurement_sweep_config();
 
-  host_link_send_status(app_measurement_state_text(measurement_state()),
-                        app_measurement_mode_text(measurement_mode()),
-                        measurement_point_count(),
-                        measurement_target_count(), cutoff_hz,
-                        app_resistance_ohm_u32(measurement_input_resistance_ohm()),
-                        app_resistance_ohm_u32(measurement_output_resistance_ohm()),
-                        error_text->code);
+  host_link_status_t status = {
+      .state = app_measurement_state_text(measurement_state()),
+      .mode = app_measurement_mode_text(measurement_mode()),
+      .error = error_text->code,
+      .points = measurement_point_count(),
+      .target = measurement_target_count(),
+      .cutoff_hz = cutoff_hz,
+      .rin_ohm = app_resistance_ohm_u32(measurement_input_resistance_ohm()),
+      .rout_ohm = app_resistance_ohm_u32(measurement_output_resistance_ohm()),
+      .f_min_hz = config.f_min_hz,
+      .f_max_hz = config.f_max_hz,
+      .config_points = config.points,
+      .settle_ms = config.settle_ms,
+      .double_click_ms = key_double_click_ms(),
+      .click_test = app_click_test_active ? 1U : 0U,
+  };
+
+  host_link_send_status(&status);
 }
 
 /* USER CODE END 0 */
@@ -255,17 +309,27 @@ int main(void)
     }
 
     /* KEY1（PB8/BOOT0）：短按单次采集，长按启动/中止扫频。
-     * Bode 页内：短按移动光标，双击退出回摘要，长按切换高亮曲线。 */
+     * Bode 页内：短按移动光标，双击退出回摘要，长按切换高亮曲线。
+     * 上位机 T 1 进入按键测试后，短按只测间隔，长按退出测试。 */
     const key_event_t key_event = key_poll();
-    if (key_event == KEY_EVENT_ACQUIRE) {
+    if (app_click_test_active) {
+      if (key_event == KEY_EVENT_ACQUIRE) {
+        app_click_test_note_click();
+      } else if (key_event == KEY_EVENT_SWEEP) {
+        app_click_test_active = false;
+        ui_show_home();
+        app_send_status();
+      }
+    } else if (key_event == KEY_EVENT_ACQUIRE) {
       if (ui_bode_active()) {
-        if (bode_click_seen && ((now_ms - last_bode_click_ms) <= KEY_DOUBLE_CLICK_MS)) {
+        if (bode_click_seen &&
+            ((now_ms - last_bode_click_ms) <= key_double_click_ms())) {
           /* 连点第二下：退出 Bode 页，回到扫频摘要。 */
           ui_show_sweep_summary(measurement_mid_gain_db(), measurement_cutoff_hz(),
                                 measurement_point_count());
           bode_click_seen = false;
           /* 忽略紧随双击的第三下，避免误触发一次单次采集。 */
-          click_suppress_until_ms = now_ms + KEY_DOUBLE_CLICK_MS;
+          click_suppress_until_ms = now_ms + key_double_click_ms();
         } else {
           ui_bode_cursor_next();
           last_bode_click_ms = now_ms;
@@ -365,6 +429,70 @@ int main(void)
       break;
     case STATUS:
       app_send_status();
+      break;
+    case SWEEP_CONFIG: {
+      host_link_sweep_config_t incoming;
+      measurement_sweep_config_t config;
+      if (!host_link_get_sweep_config(&incoming)) {
+        host_link_send_error("ARG");
+        break;
+      }
+      config.f_min_hz = incoming.f_min_hz;
+      config.f_max_hz = incoming.f_max_hz;
+      config.points = incoming.points;
+      config.settle_ms = incoming.settle_ms;
+      if (measurement_is_active()) {
+        host_link_send_error("BUSY");
+      } else if (!measurement_set_sweep_config(&config)) {
+        host_link_send_error("RANGE");
+      } else {
+        host_link_send_ok("W");
+        app_send_status();
+      }
+      break;
+    }
+    case DOUBLE_CLICK: {
+      uint32_t value = 0U;
+      if (!host_link_get_arg_u32(0U, &value) ||
+          (value < KEY_DOUBLE_CLICK_MIN_MS) || (value > KEY_DOUBLE_CLICK_MAX_MS)) {
+        host_link_send_error("ARG");
+        break;
+      }
+      key_set_double_click_ms(value);
+      if (app_click_test_active) {
+        app_click_test_refresh();
+      }
+      host_link_send_ok("D");
+      app_send_status();
+      break;
+    }
+    case CLICK_TEST: {
+      uint32_t value = 0U;
+      if (!host_link_get_arg_u32(0U, &value) || (value > 1U)) {
+        host_link_send_error("ARG");
+        break;
+      }
+      if (value != 0U) {
+        if (measurement_is_active()) {
+          host_link_send_error("BUSY");
+          break;
+        }
+        app_click_test_active = true;
+        app_click_have_last = false;
+        app_click_last_ok = false;
+        app_click_last_interval_ms = 0U;
+        app_click_count = 0U;
+        ui_show_click_test(key_double_click_ms(), 0U, false, false, 0U);
+      } else {
+        app_click_test_active = false;
+        ui_show_home();
+      }
+      host_link_send_ok("T");
+      app_send_status();
+      break;
+    }
+    case BAD_ARG:
+      host_link_send_error("ARG");
       break;
     case VERSION:
       host_link_send_version("2019d/1");

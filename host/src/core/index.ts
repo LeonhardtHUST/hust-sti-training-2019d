@@ -23,6 +23,21 @@ export type { ProtocolRouterOptions } from './protocol/router.ts';
 export { CommandQueue, encodeCommand, parseControlLine } from './protocol/commands.ts';
 export type { CommandTransport } from './protocol/commands.ts';
 
+export {
+  DEFAULT_SWEEP_CONFIG,
+  DOUBLE_CLICK_LEVELS,
+  DOUBLE_CLICK_LIMITS,
+  SWEEP_LIMITS,
+  SWEEP_PRESETS,
+  clickTestCommand,
+  doubleClickCommand,
+  estimateSweepMs,
+  matchSweepPreset,
+  sweepConfigCommand,
+  validateSweepConfig,
+} from './sweep-config.ts';
+export type { DoubleClickLevel, SweepConfig, SweepPreset } from './sweep-config.ts';
+
 export { analyzeWaveform, toVolts } from './analysis/waveform.ts';
 export type { AnalysisConfig, WaveformAnalysis } from './analysis/waveform.ts';
 export { analyzeSweep } from './analysis/sweep.ts';

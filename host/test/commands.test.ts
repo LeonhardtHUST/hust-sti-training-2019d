@@ -3,6 +3,16 @@ import { test } from 'node:test';
 
 import { encodeCommand, parseControlLine } from '../src/core/index.ts';
 
+/** 老固件 @STATUS 没有的扩展字段默认值。 */
+const STATUS_COMPAT = {
+  fMinHz: 0,
+  fMaxHz: 0,
+  configPoints: 0,
+  settleMs: 0,
+  doubleClickMs: 0,
+  clickTest: false,
+};
+
 test('encodeCommand: 每条命令一行', () => {
   assert.equal(encodeCommand('C'), 'C\n');
   assert.equal(encodeCommand('S'), 'S\n');
@@ -87,6 +97,7 @@ test('parseControlLine: @STATUS 固件 key=value 格式', () => {
       rinOhm: 0,
       routOhm: 0,
       error: 'NONE',
+      ...STATUS_COMPAT,
       raw: '@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=3400,rin_ohm=0,rout_ohm=0',
     },
   );
@@ -105,6 +116,7 @@ test('parseControlLine: @STATUS 固件 key=value 格式', () => {
       rinOhm: 0,
       routOhm: 0,
       error: 'NONE',
+      ...STATUS_COMPAT,
       raw: '@STATUS state=IDLE, mode=SWEEP, points=0, target=0, cutoff_hz=0, rin_ohm=0, rout_ohm=0',
     },
   );
@@ -125,6 +137,7 @@ test('parseControlLine: @STATUS 错误码 err=', () => {
       rinOhm: 0,
       routOhm: 0,
       error: 'SIGNAL',
+      ...STATUS_COMPAT,
       raw: '@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL',
     },
   );
@@ -145,6 +158,7 @@ test('parseControlLine: @STATUS 电阻测量模式与数值', () => {
       rinOhm: 2060,
       routOhm: 0,
       error: 'NONE',
+      ...STATUS_COMPAT,
       raw: '@STATUS state=REPORT,mode=RIN,points=0,target=0,cutoff_hz=0,rin_ohm=2060,rout_ohm=0',
     },
   );
@@ -163,6 +177,7 @@ test('parseControlLine: @STATUS 电阻测量模式与数值', () => {
       rinOhm: 0,
       routOhm: 2820,
       error: 'NONE',
+      ...STATUS_COMPAT,
       raw: '@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=2820',
     },
   );
@@ -179,6 +194,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
     rinOhm: 0,
     routOhm: 0,
     error: 'NONE',
+    ...STATUS_COMPAT,
     raw: '@STATUS RUN 3 61 1234.5',
   });
 
@@ -192,6 +208,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
     rinOhm: 0,
     routOhm: 0,
     error: 'NONE',
+    ...STATUS_COMPAT,
     raw: '@STATUS',
   });
 
@@ -205,6 +222,7 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
     rinOhm: 0,
     routOhm: 0,
     error: 'NONE',
+    ...STATUS_COMPAT,
     raw: '@STATUS state=IDLE',
   });
 
@@ -220,9 +238,101 @@ test('parseControlLine: @STATUS 位置参数与缺省值', () => {
       rinOhm: 0,
       routOhm: 0,
       error: 'NONE',
+      ...STATUS_COMPAT,
       raw: '@STATUS state=RIN,mode=,rin_ohm=-5,rout_ohm=abc',
     },
   );
+});
+
+test('encodeCommand: 带参数命令', () => {
+  assert.equal(encodeCommand('W 100 100000 61 10'), 'W 100 100000 61 10\n');
+  assert.equal(encodeCommand('D 450'), 'D 450\n');
+  assert.equal(encodeCommand('T 1'), 'T 1\n');
+  assert.equal(encodeCommand('T 0'), 'T 0\n');
+});
+
+test('parseControlLine: @STATUS 扩展字段（扫频配置 / 双击 / 测试）', () => {
+  assert.deepEqual(
+    parseControlLine(
+      '@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=1',
+    ),
+    {
+      kind: 'status',
+      state: 'IDLE',
+      mode: 'SWEEP',
+      points: 0,
+      target: 0,
+      cutoffHz: 0,
+      rinOhm: 0,
+      routOhm: 0,
+      error: 'NONE',
+      fMinHz: 100,
+      fMaxHz: 100000,
+      configPoints: 61,
+      settleMs: 10,
+      doubleClickMs: 450,
+      clickTest: true,
+      raw: '@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=1',
+    },
+  );
+});
+
+test('parseControlLine: @STATUS 扩展字段非法值时归零', () => {
+  assert.deepEqual(
+    parseControlLine(
+      '@STATUS state=IDLE,fmin=abc,fmax=-1,cfgpts=x,settle=,dbl=abc,test=',
+    ),
+    {
+      kind: 'status',
+      state: 'IDLE',
+      mode: 'UNKNOWN',
+      points: 0,
+      target: 0,
+      cutoffHz: 0,
+      rinOhm: 0,
+      routOhm: 0,
+      error: 'NONE',
+      fMinHz: 0,
+      fMaxHz: 0,
+      configPoints: 0,
+      settleMs: 0,
+      doubleClickMs: 0,
+      clickTest: false,
+      raw: '@STATUS state=IDLE,fmin=abc,fmax=-1,cfgpts=x,settle=,dbl=abc,test=',
+    },
+  );
+});
+
+test('parseControlLine: @CLICK 按键测试事件', () => {
+  assert.deepEqual(parseControlLine('@CLICK ms=320,thr=450,ok=1,n=2,first=0'), {
+    kind: 'click',
+    intervalMs: 320,
+    thresholdMs: 450,
+    pass: true,
+    count: 2,
+    first: false,
+    raw: '@CLICK ms=320,thr=450,ok=1,n=2,first=0',
+  });
+
+  assert.deepEqual(parseControlLine('@CLICK ms=0,thr=450,ok=0,n=1,first=1'), {
+    kind: 'click',
+    intervalMs: 0,
+    thresholdMs: 450,
+    pass: false,
+    count: 1,
+    first: true,
+    raw: '@CLICK ms=0,thr=450,ok=0,n=1,first=1',
+  });
+
+  assert.deepEqual(parseControlLine('@CLICK'), {
+    kind: 'click',
+    intervalMs: 0,
+    thresholdMs: 0,
+    pass: false,
+    count: 0,
+    first: false,
+    raw: '@CLICK',
+  });
 });
 
 test('parseControlLine: @VERSION 与 unknown', () => {

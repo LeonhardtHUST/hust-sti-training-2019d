@@ -55,7 +55,9 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 
 - 表头固定为 5 个字段。
 - 数据行 5 个字段：频率 Hz、输入 Vpp mV、输出 Vpp mV、增益 dB、相位 deg。
-- 默认 61 个频点（100 Hz–100 kHz，20 点/十倍频程），但上位机按实际行数解析。
+- 默认 61 个频点（100 Hz–100 kHz，20 点/十倍频程），上位机按实际行数解析；
+  上位机可用 `W` 在运行期改成 2–128 点、100 Hz–100 kHz 内的任意对数扫频，
+  见 §4.3。
 - 扫频结束判定：连续 250 ms 没有新的 5 字段数据行，或收到 2 字段波形行。
 - 数值校验：频率 > 0；Vpp ≥ 0；增益/相位必须是有限数。
 
@@ -74,9 +76,13 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 | `A` | 中止当前采集、扫频或电阻测量 |
 | `?` | 查询当前状态 |
 | `V` | 查询固件版本 |
+| `W <fmin> <fmax> <points> <settle_ms>` | 设置下一次扫频的参数（§4.3） |
+| `D <ms>` | 设置 KEY1 双击判定窗口（§4.4） |
+| `T <0\|1>` | 进入 / 退出 KEY1 双击交互测试（§4.4） |
 
 上位机一次只发一条命令，等待 `@OK` / `@ERR` / `@STATUS` / `@VERSION` 或 1 s 超时；
-未收到应答前禁用重复按钮。
+未收到应答前禁用重复按钮。设备按命令首字母匹配 `@OK`，例如 `W` 命令的应答是
+`@OK W`。
 
 ### 4.2 设备 → 主机
 
@@ -86,6 +92,9 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @OK R
 @OK O
 @OK A
+@OK W
+@OK D
+@OK T
 @ERR BUSY
 @ERR DDS
 @ERR SWEEP
@@ -94,21 +103,27 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @ERR ACQ
 @ERR SIGNAL
 @ERR CMD
-@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE
-@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL
+@ERR ARG
+@ERR RANGE
+@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0
+@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0
+@CLICK ms=320,thr=450,ok=1,n=2,first=0
 @VERSION 2019d/1
 ```
 
 - `@OK C`：单次采集已启动。
 - `@OK S`：扫频已启动。
 - `@OK R` / `@OK O`：输入/输出电阻测量已启动。
+- `@OK W` / `@OK D` / `@OK T`：对应配置已生效，随后设备会主动再发一条 `@STATUS`。
 - `@ERR BUSY`：采集、扫频或电阻测量正在进行，或上一帧尚未取走。
 - `@ERR DDS`：AD9959 未就绪（板级引脚未配置或初始化失败）。
 - `@ERR SWEEP` / `@ERR RIN` / `@ERR ROUT` / `@ERR ACQ`：对应动作启动失败。
 - `@ERR SIGNAL`：测量过程中输入信号缺失或幅度非法。
-- `@ERR CMD`：未知命令。
+- `@ERR CMD`：未知命令或长行。
+- `@ERR ARG`：命令参数数量、格式或取值非法（如 `D 900`、`T 2`）。
+- `@ERR RANGE`：扫频参数超出固件允许范围（见 §4.3）。
 - `@STATUS`：状态、模式、已完成点数、总点数、截止频率、输入电阻、输出电阻、
-  错误码；未知数值一律 0。
+  错误码、扫频配置、双击窗口与测试模式；未知数值一律 0。
 - `err` 只在测量进入 `ERROR` 时非 `NONE`：
   `NONE` 无错误、`DDS` AD9959 未就绪、`ACQ` 采集启动/取帧失败、
   `TIMEOUT` 单频点采集超时、`SIGNAL` 输入信号缺失或幅度非法、
@@ -118,6 +133,48 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 
 所有控制行以 `@` 开头；波形和 CSV 行不会以 `@` 开头。设备只在主循环中发送应答，
 并等待 USB 上一帧发送完成，避免控制行插入波形数据块中间。
+
+### 4.3 运行时扫频参数 `W`
+
+```text
+W <fmin> <fmax> <points> <settle_ms>
+例：W 100 100000 61 10
+```
+
+| 参数 | 范围 | 说明 |
+| --- | --- | --- |
+| `fmin` | 100–100000 Hz | 起始频率 |
+| `fmax` | 100–100000 Hz，且 > `fmin` | 终止频率 |
+| `points` | 2–128 | 总频点数（对数均匀分布） |
+| `settle_ms` | 1–200 | 每个频点切换后等待稳定的时间 |
+
+- 参数只影响**下一次** `S` 启动的扫频；正在运行的扫频不受影响，此时返回 `@ERR BUSY`。
+- 固件还限制 `points × (settle_ms + 25 ms)` ≤ 20000 ms，防止一次扫频拖得过久；
+  超出返回 `@ERR RANGE`。
+- 上位机预设：快速 31 点 / 5 ms、标准 61 点 / 10 ms（默认）、精细 121 点 / 10 ms、
+  音频段 100 Hz–20 kHz / 81 点、高频段 1 kHz–100 kHz / 61 点；也可直接填自定义值。
+- 配置保存在 RAM，**断电恢复固件默认值 100 Hz–100 kHz / 61 点 / 10 ms**；
+  不写 Flash，避免课程调试期间反复擦写。
+- `@STATUS` 的 `fmin` / `fmax` / `cfgpts` / `settle` 回读的是待生效配置。
+
+### 4.4 双击窗口与按键测试 `D` / `T`
+
+```text
+D <ms>     设置双击窗口，150–750 ms，默认 450 ms
+T 1        进入 KEY1 双击交互测试
+T 0        退出测试
+```
+
+- `D` 只改变调用方判定双击的窗口，不改变短按 / 长按（1000 ms）本身；
+  超出 150–750 ms 返回 `@ERR ARG`。`@STATUS` 的 `dbl` 字段回读当前值。
+- `T 1` 要求测量空闲，否则返回 `@ERR BUSY`。测试模式下：
+  - KEY1 短按只记录与上一次短按的间隔，不启动采集/扫频；
+  - 设备每收到一次短按就发 `@CLICK ms=<间隔>,thr=<窗口>,ok=<0|1>,n=<次数>,first=<0|1>`，
+    同时刷新 TFT 测试页；
+  - KEY1 长按退出测试，设备回到 READY 页并主动发 `@STATUS`；
+  - `T 0` 也可由上位机退出。
+- `@CLICK` 的 `first=1` 表示测试模式内第一次短按，此时 `ms=0`、`ok=0`。
+- 上位机测试区还会用鼠标双击本地测量间隔，便于在没有板子时对照同一挡位。
 
 ## 5. 输入/输出电阻
 

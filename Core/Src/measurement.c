@@ -19,9 +19,19 @@
 #include "signal_analysis.h"
 #include "sweep_math.h"
 
+/** @brief 默认扫频参数；measurement_init() 会恢复这组值。 */
+static const measurement_sweep_config_t s_default_sweep_config = {
+    .f_min_hz = MEASUREMENT_F_MIN_HZ,
+    .f_max_hz = MEASUREMENT_F_MAX_HZ,
+    .points = 61u, /* 100 Hz–100 kHz、20 点/十倍频程 */
+    .settle_ms = MEASUREMENT_SETTLE_MS,
+};
+
 static measurement_state_t s_state;
 static measurement_mode_t s_mode;
 static measurement_error_t s_error;
+static measurement_sweep_config_t s_sweep_config;
+static measurement_sweep_config_t s_run_sweep_config;
 static measurement_point_t s_points[MEASUREMENT_MAX_POINTS];
 static sweep_gain_point_t  s_gain_points[MEASUREMENT_MAX_POINTS];
 static uint32_t s_count;
@@ -42,6 +52,22 @@ static float    s_rout;
 static bool deadline_expired(uint32_t now_ms)
 {
     return (int32_t)(now_ms - s_state_deadline_ms) >= 0;
+}
+
+/** @brief 扫频参数是否落在固件允许的采集窗口内。 */
+static bool sweep_config_valid(const measurement_sweep_config_t *config)
+{
+    return (config != NULL) &&
+           (config->f_min_hz >= MEASUREMENT_SWEEP_F_MIN_HZ) &&
+           (config->f_max_hz <= MEASUREMENT_SWEEP_F_MAX_HZ) &&
+           (config->f_min_hz < config->f_max_hz) &&
+           (config->points >= MEASUREMENT_SWEEP_POINTS_MIN) &&
+           (config->points <= MEASUREMENT_MAX_POINTS) &&
+           (config->settle_ms >= MEASUREMENT_SWEEP_SETTLE_MIN_MS) &&
+           (config->settle_ms <= MEASUREMENT_SWEEP_SETTLE_MAX_MS) &&
+           ((config->points *
+             (config->settle_ms + MEASUREMENT_SWEEP_POINT_OVERHEAD_MS)) <=
+            MEASUREMENT_SWEEP_MAX_MS);
 }
 
 static void enter_state(measurement_state_t state, uint32_t timeout_ms)
@@ -103,6 +129,8 @@ void measurement_init(void)
     s_state = MEASUREMENT_IDLE;
     s_mode = MEASUREMENT_MODE_SWEEP;
     s_error = MEASUREMENT_ERROR_NONE;
+    s_sweep_config = s_default_sweep_config;
+    s_run_sweep_config = s_default_sweep_config;
     s_count = 0u;
     s_target_count = 0u;
     s_index = 0u;
@@ -117,6 +145,26 @@ void measurement_init(void)
     s_vout_loaded = 0.0f;
     s_rin = 0.0f;
     s_rout = 0.0f;
+}
+
+bool measurement_set_sweep_config(const measurement_sweep_config_t *config)
+{
+    if (measurement_is_active() || !sweep_config_valid(config)) {
+        return false;
+    }
+
+    s_sweep_config = *config;
+    return true;
+}
+
+measurement_sweep_config_t measurement_sweep_config(void)
+{
+    return s_sweep_config;
+}
+
+measurement_sweep_config_t measurement_sweep_run_config(void)
+{
+    return s_run_sweep_config;
 }
 
 bool measurement_start(void)
@@ -136,12 +184,11 @@ bool measurement_start_mode(measurement_mode_t mode)
 
     uint32_t target = 0u;
     if (mode == MEASUREMENT_MODE_SWEEP) {
-        target = sweep_point_count(MEASUREMENT_F_MIN_HZ, MEASUREMENT_F_MAX_HZ,
-                                   MEASUREMENT_POINTS_PER_DECADE);
-        if ((target < 2u) || (target > MEASUREMENT_MAX_POINTS)) {
+        if (!sweep_config_valid(&s_sweep_config)) {
             fail(MEASUREMENT_ERROR_RANGE);
             return false;
         }
+        target = s_sweep_config.points;
     } else if (mode == MEASUREMENT_MODE_RIN) {
         if (!(MEASUREMENT_RIN_SERIES_OHM > 0.0f) ||
             (MEASUREMENT_RESISTANCE_FREQ_HZ == 0u)) {
@@ -176,6 +223,7 @@ bool measurement_start_mode(measurement_mode_t mode)
     s_vout_loaded = 0.0f;
 
     if (mode == MEASUREMENT_MODE_SWEEP) {
+        s_run_sweep_config = s_sweep_config;
         s_target_count = target;
     } else {
         s_target_count = 0u;
@@ -230,8 +278,8 @@ void measurement_poll(void)
     switch (s_state) {
     case MEASUREMENT_SET_FREQ:
         if (s_mode == MEASUREMENT_MODE_SWEEP) {
-            s_current_freq_hz = sweep_frequency_at(MEASUREMENT_F_MIN_HZ,
-                                                   MEASUREMENT_F_MAX_HZ,
+            s_current_freq_hz = sweep_frequency_at(s_run_sweep_config.f_min_hz,
+                                                   s_run_sweep_config.f_max_hz,
                                                    s_target_count, s_index);
         } else {
             s_current_freq_hz = MEASUREMENT_RESISTANCE_FREQ_HZ;
@@ -244,7 +292,10 @@ void measurement_poll(void)
             fail(MEASUREMENT_ERROR_DDS);
             break;
         }
-        enter_state(MEASUREMENT_SETTLE, MEASUREMENT_SETTLE_MS);
+        enter_state(MEASUREMENT_SETTLE,
+                    (s_mode == MEASUREMENT_MODE_SWEEP)
+                        ? s_run_sweep_config.settle_ms
+                        : MEASUREMENT_SETTLE_MS);
         break;
 
     case MEASUREMENT_SETTLE:

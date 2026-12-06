@@ -657,6 +657,69 @@ void ui_show_text(const char *text)
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", text);
 }
 
+void ui_show_home(void)
+{
+    if (!s_ready) {
+        return;
+    }
+
+    ui_bode_leave();
+    ui_clear_values();
+    ui_draw_header();
+    s_sweep_progress_ready = false;
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "READY");
+}
+
+void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
+                        bool have_interval, bool pass, uint32_t count)
+{
+    if (!s_ready) {
+        return;
+    }
+
+    ui_bode_leave();
+    ui_clear_values();
+    s_sweep_progress_ready = false;
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, 8U, "%-26.26s", "DBLCLICK TEST");
+
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "THRESHOLD: %lu ms",
+              (unsigned long)threshold_ms);
+    if (have_interval) {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
+                  "LAST CLICK: %lu ms", (unsigned long)interval_ms);
+    } else {
+        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
+                  "LAST CLICK: ----");
+    }
+
+    lcd_set_font(&s_lcd, FONT_1206, pass ? GREEN : (have_interval ? RED : LGRAY),
+                 BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+              "RESULT: %s", !have_interval ? "WAIT 2ND" : (pass ? "PASS" : "TOO SLOW"));
+
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
+              "CLICKS: %lu", (unsigned long)count);
+
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
+              "HOST: D <ms> T 0/1");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+              "HOLD KEY1: EXIT");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
+              "SHORT: MEASURE GAP");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
+              "TFT + HOST LIVE");
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "TEST MODE");
+}
+
 void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
 {
     if (!s_ready) {
@@ -672,6 +735,15 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
         ui_clear_values();
         ui_draw_header();
         s_sweep_progress_ready = true;
+    }
+
+    const measurement_sweep_config_t config = measurement_sweep_run_config();
+    const float decades =
+        log10f((float)config.f_max_hz / (float)config.f_min_hz);
+    uint32_t points_per_decade10 = 0U;
+    if ((decades > 0.0f) && (total > 1U)) {
+        points_per_decade10 =
+            (uint32_t)lroundf(((float)(total - 1U) / decades) * 10.0f);
     }
 
     const measurement_point_t *points = measurement_points();
@@ -699,12 +771,13 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
               "PHASE  %5s deg", phase);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
-              "FMIN   %lu Hz", (unsigned long)MEASUREMENT_F_MIN_HZ);
+              "FMIN   %lu Hz", (unsigned long)config.f_min_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
-              "FMAX   %lu Hz", (unsigned long)MEASUREMENT_F_MAX_HZ);
+              "FMAX   %lu Hz", (unsigned long)config.f_max_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "LOG    %lu PTS/DEC",
-              (unsigned long)MEASUREMENT_POINTS_PER_DECADE);
+              "LOG %lu.%lu PTS/DEC",
+              (unsigned long)(points_per_decade10 / 10U),
+              (unsigned long)(points_per_decade10 % 10U));
 
     lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "SWEEPING...");
@@ -714,6 +787,15 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
 {
     if (!s_ready) {
         return;
+    }
+
+    const measurement_sweep_config_t config = measurement_sweep_run_config();
+    const float decades =
+        log10f((float)config.f_max_hz / (float)config.f_min_hz);
+    uint32_t points_per_decade10 = 0U;
+    if ((decades > 0.0f) && (count > 1U)) {
+        points_per_decade10 =
+            (uint32_t)lroundf(((float)(count - 1U) / decades) * 10.0f);
     }
 
     ui_bode_leave();
@@ -738,12 +820,13 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
                   "FC: ----");
     }
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "FMIN: %lu Hz", (unsigned long)MEASUREMENT_F_MIN_HZ);
+              "FMIN: %lu Hz", (unsigned long)config.f_min_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
-              "FMAX: %lu Hz", (unsigned long)MEASUREMENT_F_MAX_HZ);
+              "FMAX: %lu Hz", (unsigned long)config.f_max_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
-              "LOG:  %lu PTS/DEC",
-              (unsigned long)MEASUREMENT_POINTS_PER_DECADE);
+              "LOG %lu.%lu PTS/DEC",
+              (unsigned long)(points_per_decade10 / 10U),
+              (unsigned long)(points_per_decade10 % 10U));
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
               "1:ACQ  HOLD:SWEEP");
 

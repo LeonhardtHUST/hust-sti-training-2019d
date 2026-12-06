@@ -1,12 +1,16 @@
 /**
- * 上位机 -> 设备的单字符命令与应答队列。
+ * 上位机 -> 设备的文本命令与应答队列。
  *
  * 命令格式见 docs/HOST-PROTOCOL.md：
  *
- *     主机 -> 设备：C / S / R / O / A / ? / V，各占一行
+ *     主机 -> 设备：C / S / R / O / A / ? / V、
+ *                   W <fmin> <fmax> <points> <settle_ms>、
+ *                   D <ms>、T <0|1>，各占一行
  *     设备 -> 主机：@OK C、@ERR BUSY、@STATUS state=...,mode=...,
  *                   points=...,target=...,cutoff_hz=...,rin_ohm=...,
- *                   rout_ohm=...,err=...、@VERSION <id>
+ *                   rout_ohm=...,err=...,fmin=...,fmax=...,cfgpts=...,
+ *                   settle=...,dbl=...,test=...、
+ *                   @CLICK ms=...,thr=...,ok=...,n=...,first=...、@VERSION <id>
  *
  * 设备同一时刻只处理一条命令，因此 CommandQueue 把 send() 串行化：
  * 前一条收到应答（或超时）后才写下一行。
@@ -26,17 +30,18 @@ type PendingCommand = {
   settled: boolean;
 };
 
+/** 命令首字母（W/D/T 等带参数命令也按首字母匹配 @OK）。 */
+function commandTag(command: Command): string {
+  return command.trim().split(/\s+/u)[0]?.toUpperCase() ?? '';
+}
+
 function expectedReply(command: Command): ExpectedReply {
-  switch (command) {
+  switch (commandTag(command)) {
     case '?':
       return 'status';
     case 'V':
       return 'version';
-    case 'C':
-    case 'S':
-    case 'R':
-    case 'O':
-    case 'A':
+    default:
       return 'ok';
   }
 }
@@ -76,10 +81,17 @@ function parseStatus(body: string, raw: string): ControlMessage {
     rinOhm?: number;
     routOhm?: number;
     error?: string;
+    fMinHz?: number;
+    fMaxHz?: number;
+    configPoints?: number;
+    settleMs?: number;
+    doubleClickMs?: number;
+    clickTest?: boolean;
   } = {};
 
   // 固件实际格式：state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,
-  // rin_ohm=0,rout_ohm=0,err=NONE
+  // rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,
+  // settle=10,dbl=450,test=0
   // 同时容忍用空格分隔的 key=value，以及纯位置参数 "@STATUS IDLE 0 0 0"。
   const tokens = body.split(/[,\s]+/u).filter((token) => token.length > 0);
 
@@ -108,6 +120,18 @@ function parseStatus(body: string, raw: string): ControlMessage {
         status.routOhm = parseCutoff(value);
       } else if (key === 'err' || key === 'error') {
         status.error = value.length > 0 ? value.toUpperCase() : 'NONE';
+      } else if (key === 'fmin' || key === 'fminhz') {
+        status.fMinHz = parseCutoff(value);
+      } else if (key === 'fmax' || key === 'fmaxhz') {
+        status.fMaxHz = parseCutoff(value);
+      } else if (key === 'cfgpts' || key === 'configpoints') {
+        status.configPoints = parseCount(value);
+      } else if (key === 'settle' || key === 'settlems') {
+        status.settleMs = parseCount(value);
+      } else if (key === 'dbl' || key === 'dblms' || key === 'doubleclick') {
+        status.doubleClickMs = parseCount(value);
+      } else if (key === 'test' || key === 'clicktest') {
+        status.clickTest = parseCount(value) > 0;
       }
     }
   } else {
@@ -130,6 +154,35 @@ function parseStatus(body: string, raw: string): ControlMessage {
     rinOhm: status.rinOhm ?? 0,
     routOhm: status.routOhm ?? 0,
     error: status.error ?? 'NONE',
+    fMinHz: status.fMinHz ?? 0,
+    fMaxHz: status.fMaxHz ?? 0,
+    configPoints: status.configPoints ?? 0,
+    settleMs: status.settleMs ?? 0,
+    doubleClickMs: status.doubleClickMs ?? 0,
+    clickTest: status.clickTest ?? false,
+    raw,
+  };
+}
+
+/** 解析 "@CLICK ms=420,thr=450,ok=1,n=2,first=0"。 */
+function parseClick(body: string, raw: string): ControlMessage {
+  const fields: Record<string, string> = {};
+  for (const token of body.split(/[,\s]+/u)) {
+    const equals = token.indexOf('=');
+    if (equals > 0) {
+      fields[normalizeStatusKey(token.slice(0, equals))] = token
+        .slice(equals + 1)
+        .trim();
+    }
+  }
+
+  return {
+    kind: 'click',
+    intervalMs: parseCount(fields['ms'] ?? fields['interval']),
+    thresholdMs: parseCount(fields['thr'] ?? fields['threshold']),
+    pass: parseCount(fields['ok'] ?? fields['pass']) > 0,
+    count: parseCount(fields['n'] ?? fields['count']),
+    first: parseCount(fields['first']) > 0,
     raw,
   };
 }
@@ -161,6 +214,8 @@ export function parseControlLine(line: string): ControlMessage {
       return { kind: 'error', code: rest.length > 0 ? rest : 'ERROR', raw };
     case 'STATUS':
       return parseStatus(rest, raw);
+    case 'CLICK':
+      return parseClick(rest, raw);
     case 'VERSION':
       return { kind: 'version', version: rest.length > 0 ? rest : 'unknown', raw };
     default:
@@ -246,7 +301,7 @@ export class CommandQueue {
         // "@OK S" 当成当前 C 命令的应答。
         if (
           message.command.length > 0 &&
-          message.command.toUpperCase() !== active.command.toUpperCase()
+          message.command.toUpperCase() !== commandTag(active.command)
         ) {
           return false;
         }

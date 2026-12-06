@@ -52,6 +52,15 @@ static uint32_t s_line_len;
 /** @brief 当前行已超长，后续字符丢弃到换行为止。 */
 static bool s_line_overflow;
 
+/** @brief 最近一条命令解析出的整数参数（最多 4 个，供 W 使用）。 */
+static uint32_t s_args[4];
+
+/** @brief 最近一条命令的参数个数。 */
+static uint32_t s_arg_count;
+
+/** @brief 最近一条命令的参数是否全部解析成功。 */
+static bool s_args_valid;
+
 /** @brief 把已格式化的一行补 '\\n' 并发出（超长时截断，不越界）。 */
 static void host_link_send_line(char *line, size_t capacity, int formatted)
 {
@@ -75,11 +84,72 @@ static bool host_link_is_space(char c)
     return (c == ' ') || (c == '\t') || (c == '\r');
 }
 
-/** @brief 去掉首尾空白后把单字符命令行翻译成命令。 */
+/** @brief 严格解析一段十进制无符号整数，拒绝符号、空串和溢出。 */
+static bool host_link_parse_u32(const char *text, uint32_t length, uint32_t *value)
+{
+    if ((text == NULL) || (value == NULL) || (length == 0U)) {
+        return false;
+    }
+
+    uint32_t parsed = 0U;
+    for (uint32_t i = 0U; i < length; i++) {
+        const char c = text[i];
+        if ((c < '0') || (c > '9')) {
+            return false;
+        }
+        const uint32_t digit = (uint32_t)(c - '0');
+        if (parsed > ((UINT32_MAX - digit) / 10U)) {
+            return false;
+        }
+        parsed = (parsed * 10U) + digit;
+    }
+
+    *value = parsed;
+    return true;
+}
+
+/** @brief 解析命令 token 之后的 expected 个空格分隔整数。 */
+static bool host_link_parse_args(uint32_t position, uint32_t end, uint32_t expected)
+{
+    uint32_t count = 0U;
+
+    while (position < end) {
+        while ((position < end) && host_link_is_space(s_line[position])) {
+            position++;
+        }
+        if (position >= end) {
+            break;
+        }
+
+        const uint32_t start = position;
+        while ((position < end) && !host_link_is_space(s_line[position])) {
+            position++;
+        }
+
+        if ((count >= expected) ||
+            !host_link_parse_u32(&s_line[start], position - start, &s_args[count])) {
+            return false;
+        }
+        count++;
+    }
+
+    if (count != expected) {
+        return false;
+    }
+
+    s_arg_count = count;
+    s_args_valid = true;
+    return true;
+}
+
+/** @brief 去掉首尾空白后把命令行翻译成命令，并保留 W/D/T 的整数参数。 */
 static host_link_command_t host_link_parse_line(void)
 {
     uint32_t begin = 0U;
     uint32_t end = s_line_len;
+
+    s_arg_count = 0U;
+    s_args_valid = false;
 
     while ((begin < end) && host_link_is_space(s_line[begin])) {
         begin++;
@@ -91,25 +161,47 @@ static host_link_command_t host_link_parse_line(void)
     if (begin == end) {
         return NONE;
     }
-    if ((end - begin) != 1U) {
+
+    uint32_t token_end = begin;
+    while ((token_end < end) && !host_link_is_space(s_line[token_end])) {
+        token_end++;
+    }
+
+    const uint32_t token_length = token_end - begin;
+    if (token_length != 1U) {
         return UNKNOWN;
     }
 
+    uint32_t argument_start = token_end;
+    while ((argument_start < end) && host_link_is_space(s_line[argument_start])) {
+        argument_start++;
+    }
+    const bool has_arguments = (argument_start < end);
+
     switch (s_line[begin]) {
     case 'C':
-        return CAPTURE;
+        return has_arguments ? UNKNOWN : CAPTURE;
     case 'S':
-        return SWEEP;
+        return has_arguments ? UNKNOWN : SWEEP;
     case 'R':
-        return RIN;
+        return has_arguments ? UNKNOWN : RIN;
     case 'O':
-        return ROUT;
+        return has_arguments ? UNKNOWN : ROUT;
     case 'A':
-        return ABORT;
+        return has_arguments ? UNKNOWN : ABORT;
     case '?':
-        return STATUS;
+        return has_arguments ? UNKNOWN : STATUS;
     case 'V':
-        return VERSION;
+        return has_arguments ? UNKNOWN : VERSION;
+    case 'W':
+        return host_link_parse_args(argument_start, end, 4U) ? SWEEP_CONFIG
+                                                             : BAD_ARG;
+    case 'D':
+        return host_link_parse_args(argument_start, end, 1U) ? DOUBLE_CLICK
+                                                             : BAD_ARG;
+    case 'T':
+        return host_link_parse_args(argument_start, end, 1U) ? CLICK_TEST
+                                                             : BAD_ARG;
     default:
         return UNKNOWN;
     }
@@ -122,6 +214,8 @@ void host_link_init(void)
     s_ring_overflow = false;
     s_line_len = 0U;
     s_line_overflow = false;
+    s_arg_count = 0U;
+    s_args_valid = false;
 }
 
 void host_link_feed(const uint8_t *data, uint32_t len)
@@ -190,6 +284,29 @@ host_link_command_t host_link_poll(void)
     return NONE;
 }
 
+bool host_link_get_arg_u32(uint32_t index, uint32_t *value)
+{
+    if (!s_args_valid || (value == NULL) || (index >= s_arg_count)) {
+        return false;
+    }
+
+    *value = s_args[index];
+    return true;
+}
+
+bool host_link_get_sweep_config(host_link_sweep_config_t *config)
+{
+    if (!s_args_valid || (config == NULL) || (s_arg_count != 4U)) {
+        return false;
+    }
+
+    config->f_min_hz = s_args[0];
+    config->f_max_hz = s_args[1];
+    config->points = s_args[2];
+    config->settle_ms = s_args[3];
+    return true;
+}
+
 void host_link_send_ok(const char *command)
 {
     if (command == NULL) {
@@ -210,29 +327,46 @@ void host_link_send_error(const char *code)
     host_link_send_line(line, sizeof(line), snprintf(line, sizeof(line), "@ERR %s", code));
 }
 
-void host_link_send_status(const char *state, const char *mode, uint32_t points,
-                           uint32_t target, uint32_t cutoff_hz, uint32_t rin_ohm,
-                           uint32_t rout_ohm, const char *error)
+void host_link_send_status(const host_link_status_t *status)
 {
-    if (state == NULL) {
-        state = "UNKNOWN";
-    }
-    if (mode == NULL) {
-        mode = "UNKNOWN";
-    }
-    if (error == NULL) {
-        error = "NONE";
+    if (status == NULL) {
+        return;
     }
 
-    char line[160];
+    const char *state = (status->state != NULL) ? status->state : "UNKNOWN";
+    const char *mode = (status->mode != NULL) ? status->mode : "UNKNOWN";
+    const char *error = (status->error != NULL) ? status->error : "NONE";
+
+    char line[256];
     host_link_send_line(line, sizeof(line),
                         snprintf(line, sizeof(line),
                                  "@STATUS state=%s,mode=%s,points=%lu,target=%lu,"
-                                 "cutoff_hz=%lu,rin_ohm=%lu,rout_ohm=%lu,err=%s",
-                                 state, mode, (unsigned long)points,
-                                 (unsigned long)target, (unsigned long)cutoff_hz,
-                                 (unsigned long)rin_ohm, (unsigned long)rout_ohm,
-                                 error));
+                                 "cutoff_hz=%lu,rin_ohm=%lu,rout_ohm=%lu,err=%s,"
+                                 "fmin=%lu,fmax=%lu,cfgpts=%lu,settle=%lu,"
+                                 "dbl=%lu,test=%u",
+                                 state, mode, (unsigned long)status->points,
+                                 (unsigned long)status->target,
+                                 (unsigned long)status->cutoff_hz,
+                                 (unsigned long)status->rin_ohm,
+                                 (unsigned long)status->rout_ohm, error,
+                                 (unsigned long)status->f_min_hz,
+                                 (unsigned long)status->f_max_hz,
+                                 (unsigned long)status->config_points,
+                                 (unsigned long)status->settle_ms,
+                                 (unsigned long)status->double_click_ms,
+                                 (unsigned)status->click_test));
+}
+
+void host_link_send_click(uint32_t interval_ms, uint32_t threshold_ms,
+                          uint8_t ok, uint32_t count, uint8_t first)
+{
+    char line[128];
+    host_link_send_line(line, sizeof(line),
+                        snprintf(line, sizeof(line),
+                                 "@CLICK ms=%lu,thr=%lu,ok=%u,n=%lu,first=%u",
+                                 (unsigned long)interval_ms,
+                                 (unsigned long)threshold_ms, (unsigned)ok,
+                                 (unsigned long)count, (unsigned)first));
 }
 
 void host_link_send_version(const char *version)

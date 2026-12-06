@@ -6,7 +6,7 @@
 > 500 MSPS；`measurement` 已实现非阻塞扫频、对数频点、增益与 -3 dB 截止频率，
 > 以及输入/输出电阻两步测量；`board_control` 控制 PD5/PD6 的 FE/BE PhotoMOS。
 > PC 端浏览器上位机通过 Web Serial 接收波形/扫频 CSV、绘制 Bode、显示电阻并发送
-> `C/S/R/O/A/?/V` 控制命令；协议见 [上位机 USB CDC 协议](HOST-PROTOCOL.md)，
+> `C/S/R/O/A/?/V` 与 `W/D/T` 控制命令；协议见 [上位机 USB CDC 协议](HOST-PROTOCOL.md)，
 > 接线见 [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 >
 > 仍未完成的是**实板标定与验收**：DDS 实际幅度、CH1/CH2 通道增益、PhotoMOS
@@ -103,6 +103,13 @@ ROUT: FE 旁路 + BE 空载 -> 测 Vout_open
 单次采集、扫频和电阻测量共用 KEY1：短按单次采集，长按 1 s 启动/中止扫频
 （Bode 页内长按改为切换曲线高亮）；上位机可用 `R` / `O` 启动电阻测量。
 
+扫频参数不再只能改宏：上位机 `W <fmin> <fmax> <points> <settle_ms>` 可在
+100 Hz–100 kHz、2–128 点、1–200 ms 稳定等待内下发，固件再用
+`points × (settle_ms + 25 ms) ≤ 20000 ms` 限制总时长。配置只保存在 RAM，
+断电恢复 `MEASUREMENT_F_MIN_HZ` / `MEASUREMENT_F_MAX_HZ` / 61 点 / 10 ms。
+上位机提供快速 / 标准 / 精细 / 音频段 / 高频段五个挡位和自定义输入；
+LCD 进度页与结果页的 FMIN/FMAX、每十倍频程点数按**本次运行**的配置显示。
+
 TFT 文本统一使用 6×12 字模（26 字符 × 10 行），比 8×16 小半档，可多显示两行；
 扫频进度页增加当前点增益/相位、FMIN/FMAX 与每十倍频程点数，结果页增加
 CH2/CH1 增益和 Vpp/DC 差值。
@@ -111,11 +118,18 @@ CH2/CH1 增益和 Vpp/DC 差值。
 折线和淡蓝色拟合曲线，底部显示中频增益、-3 dB 截止频率和点数。Bode 页内：
 
 - **短按**移动红色光标到下一个频点，读数行显示 `F=... G=... FIT=...`；
-- **双击**（两次短按间隔 ≤ `KEY_DOUBLE_CLICK_MS`，450 ms）退出 Bode 页，
-  回到扫频摘要页；
+- **双击**（两次短按间隔 ≤ 当前双击窗口，默认 450 ms）退出 Bode 页，
+  回到扫频摘要页；窗口可由上位机 `D <ms>` 在 150–750 ms 内调整；
 - **长按**切换高亮曲线：默认原始测量折线用亮绿 2 px、拟合曲线用暗蓝灰 1 px；
   切换后拟合曲线高亮、原始折线变暗，再长按切回；
 - 退出到摘要页后，**长按**启动一次新扫频。
+
+双击窗口与交互测试由 `key_set_double_click_ms()` / `key_double_click_ms()`
+在运行期维护，`KEY_LONG_PRESS_MS` 仍固定 1000 ms，窗口上限 750 ms 保证不会
+把短按吞成长按。上位机 `T 1` 进入测试模式后，KEY1 短按只测间隔：TFT 显示
+`THRESHOLD / LAST CLICK / RESULT / CLICKS`，同时每按一次发一条
+`@CLICK ms=...,thr=...,ok=...,n=...,first=...` 给上位机，两边实时同步；
+长按或 `T 0` 退出测试。上位机还提供鼠标双击测试区，可在同一挡位下对照手感。
 
 标题行显示当前高亮对象（`HL=RAW` / `HL=FIT`），底部提示行为
 `1:NEXT 2:EXIT HOLD:HILITE`。
@@ -193,7 +207,9 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
 - [x] LCD 显示扫频进度与结果，CSV 经 USB CDC 上传
 - [x] 扫频成功后 LCD 显示 Bode 页（对数频率轴、自动 dB 量程、原始折线 + 淡色拟合线）
 - [x] Bode 页按键交互：短按移动频点光标、双击退出、长按切换原始/拟合曲线高亮
-- [x] PC 浏览器上位机：Web Serial 接收波形/扫频，绘制 Bode 与稳健拟合曲线，导出 CSV，发送 `C/S/R/O/A/?/V`
+- [x] 运行期扫频参数 `W`（100 Hz–100 kHz、2–128 点、1–200 ms），LCD/Bode 按本次配置显示
+- [x] 运行期双击窗口 `D`（150–750 ms）与 KEY1 交互测试 `T`，TFT/上位机同步 `@CLICK`
+- [x] PC 浏览器上位机：Web Serial 接收波形/扫频，绘制 Bode 与稳健拟合曲线，导出 CSV，发送 `C/S/R/O/A/?/V` 与 `W/D/T`
 - [x] 截止频率等派生量计算
 - [x] 输入/输出电阻计算与 `@STATUS` 上报
 - [x] 输入/输出电阻的串联/负载电阻切换控制脚（PD5/PD6，board_control）

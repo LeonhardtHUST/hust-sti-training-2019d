@@ -57,6 +57,30 @@ export type ControlMessage =
       routOhm: number;
       /** 错误码 NONE / DDS / ACQ / TIMEOUT / SIGNAL / RANGE。 */
       error: string;
+      /** 下一次扫频将使用的起始频率；老固件没有该字段时为 0。 */
+      fMinHz: number;
+      /** 下一次扫频将使用的终止频率；老固件没有该字段时为 0。 */
+      fMaxHz: number;
+      /** 下一次扫频的总点数；老固件没有该字段时为 0。 */
+      configPoints: number;
+      /** 每个频点切换后的稳定等待；老固件没有该字段时为 0。 */
+      settleMs: number;
+      /** 当前双击判定窗口；老固件没有该字段时为 0。 */
+      doubleClickMs: number;
+      /** 是否处于 KEY1 交互测试模式。 */
+      clickTest: boolean;
+      raw: string;
+    }
+  | {
+      /** 板载 KEY1 短按事件（测试模式内的实时间隔）。 */
+      kind: 'click';
+      intervalMs: number;
+      thresholdMs: number;
+      /** 本次间隔是否落在双击窗口内。 */
+      pass: boolean;
+      count: number;
+      /** 本次是否是测试模式内的第一次短按。 */
+      first: boolean;
       raw: string;
     }
   | { kind: 'version'; version: string; raw: string }
@@ -72,8 +96,22 @@ export type RoutingEvent =
   | { type: 'control'; message: ControlMessage }
   | { type: 'ignored'; line: string };
 
-/** 主机可以发送的单字符命令。 */
-export type Command = 'C' | 'S' | 'R' | 'O' | 'A' | '?' | 'V';
+/** 固定单字符命令；带参数的命令见下方 Command 模板类型。 */
+export type SimpleCommand = 'C' | 'S' | 'R' | 'O' | 'A' | '?' | 'V';
+
+/**
+ * 主机可以发送的命令。
+ *
+ * 单字符命令保持原样；带参数命令用空格分隔，由设备端 host_link 解析：
+ *   W <fmin> <fmax> <points> <settle_ms>  运行时扫频参数
+ *   D <ms>                                双击判定窗口
+ *   T <0|1>                               进入/退出 KEY1 交互测试
+ */
+export type Command =
+  | SimpleCommand
+  | `W ${number} ${number} ${number} ${number}`
+  | `D ${number}`
+  | `T ${0 | 1}`;
 
 /**
  * CommandQueue 的最终结果。

@@ -36,6 +36,21 @@ void ui_show_result(const sa_result_t *result);
  */
 void ui_show_text(const char *text);
 
+/** @brief 回到普通首屏：标题、清空数值区、状态行显示 READY。 */
+void ui_show_home(void);
+
+/**
+ * @brief 显示双击窗口交互测试页。
+ * @param[in] threshold_ms 当前双击判定窗口
+ * @param[in] interval_ms  与上一次短按的间隔；have_interval=false 时忽略
+ * @param[in] have_interval 是否已有上一次短按可作为参考
+ * @param[in] pass 本次间隔是否落在窗口内
+ * @param[in] count 测试模式内的短按次数
+ * @note  页面与上位机测试区实时同步；T 0 或长按 KEY1 退出。
+ */
+void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
+                        bool have_interval, bool pass, uint32_t count);
+
 /**
  * @brief 显示扫频进度与当前频点。
  * @param[in] done    已完成点数

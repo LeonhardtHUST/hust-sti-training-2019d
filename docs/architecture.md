@@ -55,7 +55,8 @@ measurement
 
 host_link
   USB CDC 上位机控制通道：ISR 只把字节放进环形缓冲，主循环解析
-  C/S/R/O/A/?/V 并通过 uart_stream 发送 @OK/@ERR/@STATUS/@VERSION
+  C/S/R/O/A/?/V/W/D/T 并通过 uart_stream 发送
+  @OK/@ERR/@STATUS/@CLICK/@VERSION
 ```
 
 ## 依赖方向
@@ -110,7 +111,7 @@ HAL_Init → SystemClock_Config → GPIO（CubeMX 生成）
 主循环：
         轮询 key 事件（短按单次采集 / 长按启动或中止扫频）
         → measurement_poll()（Software V，SWEEP/RIN/ROUT）
-        → host_link_poll()（PC 命令 C/S/R/O/A/?/V）
+        → host_link_poll()（PC 命令 C/S/R/O/A/?/V/W/D/T）
         → 扫频进度/结果 UI 刷新
         → 板载红灯（PC2）500 ms 心跳
 ```

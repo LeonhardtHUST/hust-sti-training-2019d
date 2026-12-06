@@ -17,11 +17,26 @@ extern "C" {
 #endif
 
 #define MEASUREMENT_MAX_POINTS          128u
+/** @brief 默认扫频参数；上位机可用 W 命令覆盖。 */
 #define MEASUREMENT_F_MIN_HZ            100u
 #define MEASUREMENT_F_MAX_HZ            100000u
 #define MEASUREMENT_POINTS_PER_DECADE   20u
 #define MEASUREMENT_SETTLE_MS           10u
 #define MEASUREMENT_ACQUIRE_TIMEOUT_MS  50u
+
+/*
+ * 运行时可配置扫频参数的边界。下限沿用现有 100 Hz 采集窗口的验证范围，
+ * 上限受 MEASUREMENT_MAX_POINTS 与单点采集时间约束；上位机 UI 必须与
+ * host/src/core/sweep-config.ts 的常量保持一致。
+ */
+#define MEASUREMENT_SWEEP_F_MIN_HZ      100u
+#define MEASUREMENT_SWEEP_F_MAX_HZ      100000u
+#define MEASUREMENT_SWEEP_POINTS_MIN    2u
+#define MEASUREMENT_SWEEP_SETTLE_MIN_MS 1u
+#define MEASUREMENT_SWEEP_SETTLE_MAX_MS 200u
+/* 单频点固定开销（DDS 写频 + 800 点采集 + 分析）的估算，只用于总时长上限。 */
+#define MEASUREMENT_SWEEP_POINT_OVERHEAD_MS 25u
+#define MEASUREMENT_SWEEP_MAX_MS        20000u
 #define MEASUREMENT_DDS_CHANNEL         0u
 #define MEASUREMENT_DDS_ASF             1023u
 
@@ -89,10 +104,33 @@ typedef enum {
     MEASUREMENT_ERROR_RANGE    /*!< 频点数量 / 范围非法 */
 } measurement_error_t;
 
+/** @brief 一次扫频使用的参数；点数是总点数而不是每十倍频程点数。 */
+typedef struct {
+    uint32_t f_min_hz;  /*!< 起始频率 */
+    uint32_t f_max_hz;  /*!< 终止频率 */
+    uint32_t points;    /*!< 总频点数，2..MEASUREMENT_MAX_POINTS */
+    uint32_t settle_ms; /*!< 每个频点切换后的稳定等待时间 */
+} measurement_sweep_config_t;
+
 /* ---- 接口 ---- */
 
-/** @brief 初始化测量模块（清空结果、回到 IDLE）。 */
+/** @brief 初始化测量模块（清空结果、回到 IDLE，恢复默认扫频参数）。 */
 void measurement_init(void);
+
+/**
+ * @brief 设置下一次扫频使用的参数。
+ * @param[in] config 频率范围、总点数与稳定等待时间
+ * @retval false 参数非法，或当前测量正在推进
+ * @note  只影响后续 measurement_start()；不改变已完成的结果。范围检查见
+ *        MEASUREMENT_SWEEP_* 宏。
+ */
+bool measurement_set_sweep_config(const measurement_sweep_config_t *config);
+
+/** @brief 下一次扫频将使用的参数（上位机刚设置、尚未启动时也返回它）。 */
+measurement_sweep_config_t measurement_sweep_config(void);
+
+/** @brief 最近一次扫频实际使用的参数（用于 LCD 摘要，避免被新配置覆盖）。 */
+measurement_sweep_config_t measurement_sweep_run_config(void);
 
 /**
  * @brief 启动一次扫频测量（等价于 measurement_start_mode(MEASUREMENT_MODE_SWEEP)）。

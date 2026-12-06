@@ -10,6 +10,7 @@ import type {
   SweepResult,
   WaveformAnalysis,
 } from '../src/core/index.ts';
+import { DOUBLE_CLICK_LEVELS, SWEEP_PRESETS } from '../src/core/index.ts';
 
 export type ConnectionState =
   | 'idle'
@@ -162,6 +163,21 @@ export class Ui {
   readonly cmdVersionButton: HTMLButtonElement;
   readonly commandButtons: HTMLButtonElement[];
 
+  readonly sweepPresetSelect: HTMLSelectElement;
+  readonly sweepFminInput: HTMLInputElement;
+  readonly sweepFmaxInput: HTMLInputElement;
+  readonly sweepPointsInput: HTMLInputElement;
+  readonly sweepSettleInput: HTMLInputElement;
+  readonly sweepEstimate: HTMLElement;
+  readonly sweepApplyButton: HTMLButtonElement;
+  readonly doubleClickSelect: HTMLSelectElement;
+  readonly doubleClickApplyButton: HTMLButtonElement;
+  readonly clickTestToggleButton: HTMLButtonElement;
+  readonly clickTestPad: HTMLElement;
+  readonly clickTestResult: HTMLElement;
+  readonly clickTestDetail: HTMLElement;
+  readonly clickTestDevice: HTMLElement;
+
   readonly firmwareVersion: HTMLSpanElement;
   readonly deviceState: HTMLElement;
   readonly sampleCount: HTMLElement;
@@ -233,6 +249,29 @@ export class Ui {
       this.cmdStatusButton,
       this.cmdVersionButton,
     ];
+
+    this.sweepPresetSelect = byId<HTMLSelectElement>('sweep-preset');
+    this.sweepFminInput = byId<HTMLInputElement>('sweep-fmin');
+    this.sweepFmaxInput = byId<HTMLInputElement>('sweep-fmax');
+    this.sweepPointsInput = byId<HTMLInputElement>('sweep-points-config');
+    this.sweepSettleInput = byId<HTMLInputElement>('sweep-settle');
+    this.sweepEstimate = byId<HTMLElement>('sweep-estimate');
+    this.sweepApplyButton = byId<HTMLButtonElement>('sweep-apply');
+    this.doubleClickSelect = byId<HTMLSelectElement>('double-click-select');
+    this.doubleClickApplyButton = byId<HTMLButtonElement>('double-click-apply');
+    this.clickTestToggleButton = byId<HTMLButtonElement>('click-test-toggle');
+    this.clickTestPad = byId<HTMLElement>('click-test-pad');
+    this.clickTestResult = byId<HTMLElement>('click-test-result');
+    this.clickTestDetail = byId<HTMLElement>('click-test-detail');
+    this.clickTestDevice = byId<HTMLElement>('click-test-device');
+    this.commandButtons.push(
+      this.sweepApplyButton,
+      this.doubleClickApplyButton,
+      this.clickTestToggleButton,
+    );
+
+    this.populateSweepPresets();
+    this.populateDoubleClickLevels();
 
     this.firmwareVersion = byId<HTMLSpanElement>('firmware-version');
     this.deviceState = byId<HTMLElement>('device-state');
@@ -341,6 +380,142 @@ export class Ui {
   setCommandStatus(text: string, level: StatusLevel): void {
     this.commandStatus.textContent = text;
     this.commandStatus.dataset.level = level;
+  }
+
+  /** 扫频预设下拉：第一项是自定义，后面跟 SWEEP_PRESETS。 */
+  populateSweepPresets(): void {
+    const fragment = document.createDocumentFragment();
+    const custom = document.createElement('option');
+    custom.value = 'custom';
+    custom.textContent = '自定义参数';
+    fragment.append(custom);
+
+    for (const preset of SWEEP_PRESETS) {
+      const option = document.createElement('option');
+      option.value = preset.id;
+      option.textContent = preset.label;
+      fragment.append(option);
+    }
+
+    this.sweepPresetSelect.replaceChildren(fragment);
+    this.sweepPresetSelect.value = 'standard';
+  }
+
+  /** 双击挡位下拉：直接使用固件允许的 150–750 ms 范围。 */
+  populateDoubleClickLevels(): void {
+    const fragment = document.createDocumentFragment();
+    for (const level of DOUBLE_CLICK_LEVELS) {
+      const option = document.createElement('option');
+      option.value = String(level.ms);
+      option.textContent = level.label;
+      fragment.append(option);
+    }
+    this.doubleClickSelect.replaceChildren(fragment);
+    this.doubleClickSelect.value = '450';
+  }
+
+  /** 当前表单里的扫频值（未校验）。 */
+  readSweepInputs(): { fMinHz: number; fMaxHz: number; points: number; settleMs: number } {
+    return {
+      fMinHz: Number(this.sweepFminInput.value),
+      fMaxHz: Number(this.sweepFmaxInput.value),
+      points: Number(this.sweepPointsInput.value),
+      settleMs: Number(this.sweepSettleInput.value),
+    };
+  }
+
+  /** 把一组扫频参数写回表单，并尽量匹配预设。 */
+  setSweepConfig(
+    config: { fMinHz: number; fMaxHz: number; points: number; settleMs: number },
+    presetId: string | null,
+  ): void {
+    this.sweepFminInput.value = String(config.fMinHz);
+    this.sweepFmaxInput.value = String(config.fMaxHz);
+    this.sweepPointsInput.value = String(config.points);
+    this.sweepSettleInput.value = String(config.settleMs);
+    this.sweepPresetSelect.value = presetId ?? 'custom';
+  }
+
+  setSweepEstimate(text: string): void {
+    this.sweepEstimate.textContent = text;
+  }
+
+  readDoubleClickMs(): number {
+    return Number(this.doubleClickSelect.value);
+  }
+
+  /** 选中与设备一致的双击窗口；不在挡位表里时补一个“设备：N ms”选项。 */
+  setDoubleClickMs(ms: number): void {
+    if (!Number.isFinite(ms) || ms <= 0) {
+      return;
+    }
+    const value = String(Math.round(ms));
+    const existing = Array.from(this.doubleClickSelect.options).find(
+      (option) => option.value === value,
+    );
+    if (existing !== undefined) {
+      this.doubleClickSelect.value = value;
+      return;
+    }
+
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = `设备：${value} ms`;
+    this.doubleClickSelect.append(option);
+    this.doubleClickSelect.value = value;
+  }
+
+  setClickTestActive(active: boolean): void {
+    this.clickTestToggleButton.querySelector('span')!.textContent = active
+      ? '退出板载测试'
+      : '进入板载测试';
+    this.clickTestPad.dataset.active = active ? 'on' : 'off';
+    if (!active) {
+      this.clickTestDevice.textContent =
+        '板载：未收到 @CLICK（需先进入测试模式）';
+      this.clickTestDevice.dataset.state = 'idle';
+    }
+  }
+
+  /** 主机侧鼠标双击测试区。 */
+  setClickTestPad(
+    state: 'idle' | 'wait' | 'pass' | 'fail',
+    intervalMs: number,
+    thresholdMs: number,
+  ): void {
+    this.clickTestPad.dataset.state = state;
+    if (state === 'idle') {
+      this.clickTestResult.textContent = '双击这里测试';
+      this.clickTestDetail.textContent = `当前窗口 ${thresholdMs} ms`;
+      return;
+    }
+    if (state === 'wait') {
+      this.clickTestResult.textContent = '再点一下';
+      this.clickTestDetail.textContent = `第一次已记录，窗口 ${thresholdMs} ms`;
+      return;
+    }
+    this.clickTestResult.textContent = state === 'pass' ? '通过' : '太慢';
+    this.clickTestDetail.textContent = `间隔 ${intervalMs} ms / 窗口 ${thresholdMs} ms`;
+  }
+
+  /** 板载 KEY1 短按间隔（@CLICK）。 */
+  setClickTestDevice(message: {
+    intervalMs: number;
+    thresholdMs: number;
+    pass: boolean;
+    count: number;
+    first: boolean;
+  }): void {
+    this.clickTestDevice.dataset.state = message.pass ? 'pass' : 'fail';
+    if (message.first) {
+      this.clickTestDevice.textContent =
+        `板载第 ${message.count} 次短按：已记录，等待第二次（窗口 ${message.thresholdMs} ms）`;
+      this.clickTestDevice.dataset.state = 'wait';
+      return;
+    }
+    const verdict = message.pass ? '通过' : '太慢';
+    this.clickTestDevice.textContent =
+      `板载第 ${message.count} 次短按：间隔 ${message.intervalMs} ms / 窗口 ${message.thresholdMs} ms → ${verdict}`;
   }
 
   updateSampleCount(count: number): void {

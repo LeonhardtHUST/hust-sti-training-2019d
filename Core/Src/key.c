@@ -19,7 +19,12 @@
 
 _Static_assert(KEY_DOUBLE_CLICK_MS < KEY_LONG_PRESS_MS,
                "双击窗口必须短于长按时间，否则短按会被长按吞掉");
+_Static_assert(KEY_DOUBLE_CLICK_MIN_MS < KEY_DOUBLE_CLICK_MAX_MS,
+               "双击窗口下限必须小于上限");
+_Static_assert(KEY_DOUBLE_CLICK_MAX_MS < KEY_LONG_PRESS_MS,
+               "双击窗口上限必须短于长按时间");
 
+static uint32_t s_double_click_ms = KEY_DOUBLE_CLICK_MS;
 static uint8_t  key_status_prev;        /*!< 上一次采样值 */
 static uint8_t  consistency_counter;    /*!< 连续一致计数 */
 static uint8_t  stable_state;           /*!< 去抖后的稳定状态：1 = 按下 */
@@ -45,6 +50,21 @@ void key_init(void)
     last_sample_time = now;
     press_start_time = now;
     long_reported = false;
+}
+
+void key_set_double_click_ms(uint32_t ms)
+{
+    if (ms < KEY_DOUBLE_CLICK_MIN_MS) {
+        ms = KEY_DOUBLE_CLICK_MIN_MS;
+    } else if (ms > KEY_DOUBLE_CLICK_MAX_MS) {
+        ms = KEY_DOUBLE_CLICK_MAX_MS;
+    }
+    s_double_click_ms = ms;
+}
+
+uint32_t key_double_click_ms(void)
+{
+    return s_double_click_ms;
 }
 
 /** @brief 轮询按键状态。

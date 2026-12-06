@@ -375,6 +375,114 @@ kbd {
   width: 120px;
 }
 
+.tuning-panel .meta {
+  max-width: 46%;
+  text-align: right;
+}
+
+.tuning-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px 22px;
+}
+
+.tuning-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tuning-block h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.tuning-block > .command,
+.tuning-block > .button-row {
+  align-self: flex-start;
+}
+
+.tuning-row {
+  display: flex;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.tuning-row .field {
+  flex: 1 1 110px;
+}
+
+.tuning-row .field input[type="number"] {
+  width: 100%;
+}
+
+#sweep-estimate[data-state="ok"] {
+  color: #86efac;
+}
+
+#sweep-estimate[data-state="error"] {
+  color: #fca5a5;
+}
+
+.click-test-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  border-radius: 10px;
+  background: #0b1424;
+  padding: 13px 14px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 120 ms ease,
+    background 120 ms ease;
+}
+
+.click-test-pad strong {
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.click-test-pad span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.click-test-pad[data-state="wait"] {
+  border-color: rgba(251, 191, 36, 0.7);
+  background: rgba(120, 53, 15, 0.22);
+}
+
+.click-test-pad[data-state="pass"] {
+  border-color: rgba(52, 211, 153, 0.75);
+  background: rgba(6, 78, 59, 0.3);
+}
+
+.click-test-pad[data-state="fail"] {
+  border-color: rgba(248, 113, 113, 0.75);
+  background: rgba(127, 29, 29, 0.26);
+}
+
+.click-test-pad[data-active="on"] {
+  border-style: solid;
+}
+
+#click-test-device[data-state="pass"] {
+  color: #86efac;
+}
+
+#click-test-device[data-state="fail"] {
+  color: #fca5a5;
+}
+
+#click-test-device[data-state="wait"] {
+  color: #fcd34d;
+}
+
 .checkbox-field {
   flex-direction: row;
   align-items: center;
@@ -788,6 +896,14 @@ td.empty {
 
   .bottom-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tuning-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tuning-panel .meta {
+    max-width: none;
   }
 
   .command-status {

@@ -16,7 +16,15 @@ import {
   ProtocolRouter,
   analyzeSweep,
   analyzeWaveform,
+  clickTestCommand,
+  doubleClickCommand,
+  estimateSweepMs,
+  matchSweepPreset,
   parseControlLine,
+  sweepConfigCommand,
+  validateSweepConfig,
+  SWEEP_PRESETS,
+  DEFAULT_SWEEP_CONFIG,
 } from '../src/core/index.ts';
 import type {
   AnalysisConfig,
@@ -24,6 +32,7 @@ import type {
   ControlMessage,
   RoutingEvent,
   Sample,
+  SweepConfig,
   SweepPoint,
   SweepResult,
   WaveformAnalysis,
@@ -54,6 +63,8 @@ const ERROR_HINTS: Readonly<Record<string, string>> = {
   ACQ: '采集启动失败',
   SIGNAL: '输入信号缺失或幅度非法',
   CMD: '设备不认识该命令',
+  ARG: '命令参数数量或取值非法',
+  RANGE: '扫频参数超出固件允许范围',
   ERROR: '设备返回错误',
 };
 
@@ -104,6 +115,23 @@ let lastDeviceState = 'UNKNOWN';
 let lastDeviceError = 'NONE';
 let lastRinOhm = 0;
 let lastRoutOhm = 0;
+let clickTestActive = false;
+let hostClickLastMs: number | null = null;
+
+/** 对话框里显示用的命令名；W/D/T 带参数，直接回显整行太长。 */
+function commandLabel(command: Command): string {
+  const tag = command.trim().charAt(0);
+  switch (tag) {
+    case 'W':
+      return 'W（扫频参数）';
+    case 'D':
+      return 'D（双击窗口）';
+    case 'T':
+      return 'T（按键测试）';
+    default:
+      return command;
+  }
+}
 
 type SweepExportData = {
   points: SweepPoint[];
@@ -242,6 +270,30 @@ function handleControlMessage(message: ControlMessage): void {
         ui.updateCutoff(message.cutoffHz);
       }
 
+      // 老固件没有这些字段（全 0），保留表单里用户刚输入的值。
+      if (
+        message.fMinHz > 0 &&
+        message.fMaxHz > 0 &&
+        message.configPoints > 0 &&
+        message.settleMs > 0
+      ) {
+        const config: SweepConfig = {
+          fMinHz: message.fMinHz,
+          fMaxHz: message.fMaxHz,
+          points: message.configPoints,
+          settleMs: message.settleMs,
+        };
+        const preset = matchSweepPreset(config);
+        ui.setSweepConfig(config, preset === null ? null : preset.id);
+        updateSweepEstimate(config);
+      }
+      if (message.doubleClickMs > 0) {
+        ui.setDoubleClickMs(message.doubleClickMs);
+        ui.setClickTestPad('idle', 0, message.doubleClickMs);
+      }
+      clickTestActive = message.clickTest;
+      ui.setClickTestActive(clickTestActive);
+
       const errorCode = message.error.trim().toUpperCase();
       if (errorCode.length > 0 && errorCode !== 'NONE') {
         const hint = ERROR_HINTS[errorCode] ?? '设备返回错误';
@@ -256,6 +308,16 @@ function handleControlMessage(message: ControlMessage): void {
       lastDeviceError = errorCode.length > 0 ? errorCode : 'NONE';
       break;
     }
+
+    case 'click':
+      ui.setClickTestDevice(message);
+      ui.appendLog(
+        message.pass ? 'ok' : 'info',
+        message.first
+          ? `板载短按 #${message.count}：等待第二下（窗口 ${message.thresholdMs} ms）`
+          : `板载短按 #${message.count}：间隔 ${message.intervalMs} ms / 窗口 ${message.thresholdMs} ms → ${message.pass ? '通过' : '太慢'}`,
+      );
+      break;
 
     case 'version':
       firmwareVersion = message.version;
@@ -343,6 +405,14 @@ function resetResistanceState(): void {
   ui.resetResistance();
 }
 
+/** 串口断开后按键测试状态已不可信，回到主机侧待测状态。 */
+function resetClickTestUi(): void {
+  clickTestActive = false;
+  hostClickLastMs = null;
+  ui.setClickTestActive(false);
+  ui.setClickTestPad('idle', 0, ui.readDoubleClickMs());
+}
+
 function handleSerialStatus(status: SerialStatus): void {
   if (demoMode) {
     return;
@@ -364,6 +434,7 @@ function handleUnexpectedDisconnect(reason: string): void {
   lineSplitter.reset();
   restoreCompletedSweepUi();
   resetResistanceState();
+  resetClickTestUi();
 
   ui.setConnectionState('error', reason);
   ui.setCommandStatus(reason, 'error');
@@ -393,12 +464,19 @@ function prepareForNewSession(): void {
   lastDeviceError = 'NONE';
   lastRinOhm = 0;
   lastRoutOhm = 0;
+  clickTestActive = false;
+  hostClickLastMs = null;
 
   ui.resetCounters();
   ui.resetWaveform();
   ui.resetSweep();
   ui.setDeviceState('UNKNOWN');
   ui.setFirmwareVersion('—');
+  ui.setSweepConfig(DEFAULT_SWEEP_CONFIG, 'standard');
+  updateSweepEstimate(DEFAULT_SWEEP_CONFIG);
+  ui.setDoubleClickMs(450);
+  ui.setClickTestActive(false);
+  ui.setClickTestPad('idle', 0, 450);
   waveformPlot.clear();
   bodePlot.clear();
 }
@@ -531,6 +609,7 @@ async function closePort(reason: string): Promise<void> {
   lineSplitter.reset();
   restoreCompletedSweepUi();
   resetResistanceState();
+  resetClickTestUi();
 
   ui.setConnectionState('idle', '未连接');
   ui.setCommandStatus(reason, 'info');
@@ -649,7 +728,98 @@ function handleSamplesPerFrameChange(): void {
   ui.appendLog('info', `每帧点数已改为 ${value}，后续波形按新帧长拼帧`);
 }
 
+function updateSweepEstimate(config: SweepConfig): void {
+  const error = validateSweepConfig(config);
+  if (error !== null) {
+    ui.setSweepEstimate(`参数非法：${error}`);
+    ui.sweepEstimate.dataset.state = 'error';
+    return;
+  }
+  ui.setSweepEstimate(
+    `预计约 ${(estimateSweepMs(config) / 1000).toFixed(1)} s（${config.points} 点，含每点约 25 ms 固定开销）`,
+  );
+  ui.sweepEstimate.dataset.state = 'ok';
+}
+
+function syncSweepFormFromPreset(): void {
+  const id = ui.sweepPresetSelect.value;
+  if (id === 'custom') {
+    return;
+  }
+  const preset = SWEEP_PRESETS.find((entry) => entry.id === id);
+  if (preset === undefined) {
+    return;
+  }
+  ui.setSweepConfig(preset.config, preset.id);
+  updateSweepEstimate(preset.config);
+}
+
+function handleSweepPresetChange(): void {
+  syncSweepFormFromPreset();
+}
+
+function handleSweepInputChange(): void {
+  const config = ui.readSweepInputs();
+  const preset = matchSweepPreset(config);
+  ui.sweepPresetSelect.value = preset === null ? 'custom' : preset.id;
+  updateSweepEstimate(config);
+}
+
+async function handleSweepApply(): Promise<void> {
+  const config = ui.readSweepInputs();
+  const error = validateSweepConfig(config);
+  if (error !== null) {
+    ui.setSweepEstimate(`参数非法：${error}`);
+    ui.sweepEstimate.dataset.state = 'error';
+    markInputInvalid(ui.sweepPointsInput);
+    ui.appendLog('error', `扫频参数未下发：${error}`);
+    ui.setCommandStatus('扫频参数非法', 'error');
+    return;
+  }
+
+  await sendCommand(sweepConfigCommand(config));
+}
+
+function handleDoubleClickChange(): void {
+  ui.setClickTestPad('idle', 0, ui.readDoubleClickMs());
+}
+
+async function handleDoubleClickApply(): Promise<void> {
+  const ms = ui.readDoubleClickMs();
+  if (!Number.isFinite(ms) || ms <= 0) {
+    ui.setCommandStatus('双击窗口非法', 'error');
+    return;
+  }
+  await sendCommand(doubleClickCommand(ms));
+}
+
+async function handleClickTestToggle(): Promise<void> {
+  const next = !clickTestActive;
+  await sendCommand(clickTestCommand(next));
+}
+
+function handleClickTestPad(): void {
+  const now = Date.now();
+  const threshold = ui.readDoubleClickMs();
+
+  if (hostClickLastMs !== null && now - hostClickLastMs <= 2000) {
+    const interval = now - hostClickLastMs;
+    hostClickLastMs = null;
+    const pass = interval <= threshold;
+    ui.setClickTestPad(pass ? 'pass' : 'fail', interval, threshold);
+    ui.appendLog(
+      pass ? 'ok' : 'info',
+      `主机双击测试：间隔 ${interval} ms / 窗口 ${threshold} ms → ${pass ? '通过' : '太慢'}`,
+    );
+    return;
+  }
+
+  hostClickLastMs = now;
+  ui.setClickTestPad('wait', 0, threshold);
+}
+
 async function handleDemoToggle(): Promise<void> {
+
   if (demoBusy) {
     return;
   }
@@ -794,15 +964,21 @@ async function sendCommand(command: Command): Promise<void> {
 
   pendingCommands += 1;
   ui.setCommandsBusy(true);
-  ui.setCommandStatus(`发送 ${command}…`, 'info');
+  const label = commandLabel(command);
+  ui.setCommandStatus(`发送 ${label}…`, 'info');
   ui.appendLog('tx', `→ ${command}`);
 
   try {
     const result = await commandQueue.send(command);
 
     if (result.ok) {
-      ui.setCommandStatus(`${command} 成功`, 'ok');
-      ui.appendLog('ok', `${command} 成功：${result.message.raw}`);
+      ui.setCommandStatus(`${label} 成功`, 'ok');
+      ui.appendLog('ok', `${label} 成功：${result.message.raw}`);
+
+      if (command === 'T 1' || command === 'T 0') {
+        clickTestActive = command === 'T 1';
+        ui.setClickTestActive(clickTestActive);
+      }
 
       // 启动扫频或电阻测量后立即查一次状态，拿 target 与测量结果；
       // 设备进入 REPORT/ERROR 时也会主动发 @STATUS，这里再查一次兜底。
@@ -811,13 +987,13 @@ async function sendCommand(command: Command): Promise<void> {
       }
     } else {
       const raw = result.message === undefined ? '' : `（${result.message.raw}）`;
-      ui.setCommandStatus(`${command} 失败：${result.error}`, 'error');
-      ui.appendLog('error', `${command} 失败：${result.error}${raw}`);
+      ui.setCommandStatus(`${label} 失败：${result.error}`, 'error');
+      ui.appendLog('error', `${label} 失败：${result.error}${raw}`);
     }
   } catch (error) {
     const message = describeError(error);
-    ui.setCommandStatus(`${command} 失败`, 'error');
-    ui.appendLog('error', `${command} 失败：${message}`);
+    ui.setCommandStatus(`${label} 失败`, 'error');
+    ui.appendLog('error', `${label} 失败：${message}`);
   } finally {
     pendingCommands = Math.max(0, pendingCommands - 1);
     ui.setCommandsBusy(pendingCommands > 0);
@@ -964,6 +1140,8 @@ function handleExportSession(): void {
       fullScale: analysisConfig.fullScale ?? 4096,
       samplesPerPeriod: analysisConfig.samplesPerPeriod ?? 400,
       samplesPerFrame,
+      sweep: ui.readSweepInputs(),
+      doubleClickMs: ui.readDoubleClickMs(),
     },
     firmwareVersion,
     deviceState: lastDeviceState,
@@ -1090,6 +1268,33 @@ function bindEvents(): void {
   ui.frontendScaleInput.addEventListener('change', handleFrontendScaleChange);
   ui.samplesPerFrameInput.addEventListener('change', handleSamplesPerFrameChange);
 
+  ui.sweepPresetSelect.addEventListener('change', handleSweepPresetChange);
+  for (const input of [
+    ui.sweepFminInput,
+    ui.sweepFmaxInput,
+    ui.sweepPointsInput,
+    ui.sweepSettleInput,
+  ]) {
+    input.addEventListener('change', handleSweepInputChange);
+  }
+  ui.sweepApplyButton.addEventListener('click', () => {
+    void handleSweepApply();
+  });
+  ui.doubleClickSelect.addEventListener('change', handleDoubleClickChange);
+  ui.doubleClickApplyButton.addEventListener('click', () => {
+    void handleDoubleClickApply();
+  });
+  ui.clickTestToggleButton.addEventListener('click', () => {
+    void handleClickTestToggle();
+  });
+  ui.clickTestPad.addEventListener('click', handleClickTestPad);
+  ui.clickTestPad.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      handleClickTestPad();
+    }
+  });
+
   ui.clearLogButton.addEventListener('click', () => {
     ui.clearLog();
   });
@@ -1102,6 +1307,11 @@ function bindEvents(): void {
 
 function initialize(): void {
   bindEvents();
+
+  syncSweepFormFromPreset();
+  updateSweepEstimate(DEFAULT_SWEEP_CONFIG);
+  ui.setClickTestActive(false);
+  ui.setClickTestPad('idle', 0, ui.readDoubleClickMs());
 
   const supported = SerialConnection.isSupported();
   ui.setSupported(supported);
