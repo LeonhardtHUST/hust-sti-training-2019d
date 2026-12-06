@@ -2,17 +2,20 @@
  * @file    ui.c
  * @brief   LCD 呈现：1.8 寸 128x160 TFT（横屏 160x128、SPI2）上的结果与状态。
  *
- * 版式（横屏 160x128，8x16 ASCII 字模，20 字符 x 8 行）：
+ * 版式（横屏 160x128，6x12 ASCII 字模，26 字符 x 10 行）：
  *     y=8    副标题 "SIGNAL ANALYSER"
- *     y=24   CH1 VPP: xxxx mV
- *     y=40   CH2 VPP: xxxx mV
- *     y=56   CH1  DC: xxxx mV
- *     y=72   CH2  DC: xxxx mV
- *     y=88   PHASE  : xxx.x deg
- *     y=104  状态行（KEY1 提示 / ui_show_text）
+ *     y=20   CH1 VPP: xxxx mV
+ *     y=32   CH2 VPP: xxxx mV
+ *     y=44   CH1  DC: xxxx mV
+ *     y=56   CH2  DC: xxxx mV
+ *     y=68   PHASE  : xxx.x deg
+ *     y=80   GAIN   : +xx.x dB
+ *     y=92   VPP DIFF / DC DIFF
+ *     y=104  附加行
+ *     y=116  状态行（KEY1 提示 / ui_show_text）
  *
  * 1.8 寸模组顶部约 8 px 被边框/可见区吃掉，所以整组内容从 y=8 起画；
- * 删掉标题后剩下的行整体上移一行，底部留 16 px 空白。
+ * 6x12 字模比 8x16 小半档，但每屏可多放两行、每行多放 6 个字符。
  *
  * 单位换算只在本文件发生：sa_result 的电压单位是 V，屏幕按 mV 显示（整数）。
  * 数值区只在切换页面时整块清黑一次；扫频进度在同一页内原地覆盖，
@@ -70,24 +73,32 @@ static float    s_bode_bottom_db;
 static float    s_bode_mid_gain_db;
 static float    s_bode_cutoff_hz;
 
-/** @brief 版式常量：数值行起点与行距。 */
+/** @brief 版式常量：6x12 字模，26 列 × 10 行（顶部 8 px 不可见）。 */
 #define UI_VALUE_X      0U
-#define UI_VALUE_Y0     24U
-#define UI_VALUE_DY     16U
-#define UI_STATUS_Y     104U
+#define UI_VALUE_Y0     20U
+#define UI_VALUE_DY     12U
+#define UI_STATUS_Y     116U
 #define UI_VALUE_LAST_Y (UI_STATUS_Y - 1U)
 
-/** @brief Bode 页版式：左侧留 4 字符给 dB 标尺，右侧留 2 px 边距。 */
+/** @brief Bode 页版式：左侧留 3 字符给 dB 标尺，右侧留 2 px 边距。 */
 #define UI_BODE_TITLE_Y   8U
-#define UI_BODE_X0        28U
+#define UI_BODE_X0        22U
 #define UI_BODE_X1        157U
-#define UI_BODE_Y0        24U
-#define UI_BODE_Y1        87U
-#define UI_BODE_READ_X    28U
-#define UI_BODE_READ_Y    88U
+#define UI_BODE_Y0        20U
+#define UI_BODE_Y1        91U
+#define UI_BODE_READ_X    0U
+#define UI_BODE_READ_Y    92U
 #define UI_BODE_SUMMARY_Y 104U
+#define UI_BODE_HINT_Y    116U
 
-/** @brief 清空 y=24..103 的数值区，避免短行覆盖长行后留下残字。 */
+/** @brief 正常页面的顶部副标题；Bode / 错误页会用自己的标题覆盖。 */
+static void ui_draw_header(void)
+{
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, 8U, "%-26.26s", "SIGNAL ANALYSER");
+}
+
+/** @brief 清空 y=20..115 的数值区，避免短行覆盖长行后留下残字。 */
 static void ui_clear_values(void)
 {
     lcd_fill(&s_lcd, 0U, UI_VALUE_Y0, (uint16_t)(s_lcd.hw->width - 1U), UI_VALUE_LAST_Y,
@@ -104,12 +115,60 @@ static void ui_show_mv(uint16_t y, const char *label, float volts)
 {
     if (!(volts >= 0.0f)) {
         /* SA_INVALID_RESULT 是负值；NaN 也走这里。合法的 Vpp / 直流偏置都不会为负。 */
-        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %4s mV", label, "----");
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5s mV", label, "----");
         return;
     }
 
     int mv = (int)((volts * 1000.0f) + 0.5f);
-    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %4d mV", label, mv);
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5d mV", label, mv);
+}
+
+/** @brief 显示带符号的电压差（CH2 - CH1），单位 mV。 */
+static void ui_show_signed_mv(uint16_t y, const char *label, float volts)
+{
+    if (!isfinite(volts) || (fabsf(volts) > 100000.0f)) {
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5s mV", label, "----");
+        return;
+    }
+
+    const int mv = (int)lroundf(volts * 1000.0f);
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%s%+6d mV", label, mv);
+}
+
+/** @brief 显示 CH2/CH1 的增益 dB；任一路非法时显示 ----。 */
+static void ui_show_gain(uint16_t y, float input_vpp, float output_vpp)
+{
+    if (!(input_vpp > 0.0f) || !isfinite(output_vpp) || (output_vpp < 0.0f)) {
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %s", "GAIN   :", "----");
+        return;
+    }
+
+    const float gain_db =
+        (output_vpp > 0.0f) ? (20.0f * log10f(output_vpp / input_vpp)) : -120.0f;
+    if (!isfinite(gain_db)) {
+        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %s", "GAIN   :", "----");
+        return;
+    }
+
+    const uint32_t gain10 = (uint32_t)lroundf(fabsf(gain_db) * 10.0f);
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %s%lu.%lu dB", "GAIN   :",
+              (gain_db < 0.0f) ? "-" : "+", (unsigned long)(gain10 / 10U),
+              (unsigned long)(gain10 % 10U));
+}
+
+/** @brief 相位文本：123.4 / ----；用于结果页和扫频进度页。 */
+static void ui_format_phase(float deg, char *buffer, size_t size)
+{
+    if (!(deg >= 0.0f)) {
+        (void)snprintf(buffer, size, "----");
+        return;
+    }
+
+    int deg10 = (int)((deg * 10.0f) + 0.5f);
+    if (deg10 > 1800) {
+        deg10 = 1800;
+    }
+    (void)snprintf(buffer, size, "%d.%d", deg10 / 10, deg10 % 10);
 }
 
 /**
@@ -119,16 +178,9 @@ static void ui_show_mv(uint16_t y, const char *label, float volts)
  */
 static void ui_show_phase(uint16_t y, float deg)
 {
-    if (!(deg >= 0.0f)) {
-        lcd_print(&s_lcd, UI_VALUE_X, y, "%s %3s.%s deg", "PHASE  :", "--", "-");
-        return;
-    }
-
-    int deg10 = (int)((deg * 10.0f) + 0.5f);
-    if (deg10 > 1800) {
-        deg10 = 1800;
-    }
-    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %3d.%d deg", "PHASE  :", deg10 / 10, deg10 % 10);
+    char phase[16];
+    ui_format_phase(deg, phase, sizeof(phase));
+    lcd_print(&s_lcd, UI_VALUE_X, y, "%s %5s deg", "PHASE  :", phase);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -338,20 +390,22 @@ static void ui_bode_draw_plot(void)
     lcd_fill(&s_lcd, marker_x0, marker_y0, marker_x1, marker_y1, RED);
 }
 
-/** @brief 光标读数行：F=1.00k G=-3.4（始终 15 字符，覆盖旧内容）。 */
+/** @brief 光标读数行：频点、原始增益、拟合增益。 */
 static void ui_bode_draw_readout(void)
 {
     char frequency[16];
     char gain[16];
+    char fitted[16];
     ui_bode_format_freq(s_bode_freq_hz[s_bode_cursor], frequency, sizeof(frequency));
     ui_bode_format_gain(s_bode_gain_db[s_bode_cursor], gain, sizeof(gain));
+    ui_bode_format_gain(s_bode_fit_db[s_bode_cursor], fitted, sizeof(fitted));
 
-    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
-    lcd_print(&s_lcd, UI_BODE_READ_X, UI_BODE_READ_Y, "F=%-5s G=%-5s",
-              frequency, gain);
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
+    lcd_print(&s_lcd, UI_BODE_READ_X, UI_BODE_READ_Y, "F=%-5s G=%-5s FIT=%-5s",
+              frequency, gain, fitted);
 }
 
-/** @brief 底部摘要：MID+12.3 FC1.00k。 */
+/** @brief 底部摘要：MID+12.3 FC1.00k N=61。 */
 static void ui_bode_draw_summary(void)
 {
     char gain[16];
@@ -365,27 +419,37 @@ static void ui_bode_draw_summary(void)
         (void)snprintf(frequency, sizeof(frequency), "----");
     }
 
-    char summary[24];
-    (void)snprintf(summary, sizeof(summary), "MID%-5s FC%-5s", gain, frequency);
+    char summary[40];
+    (void)snprintf(summary, sizeof(summary), "MID%-5s FC%-5s N=%lu", gain,
+                   frequency, (unsigned long)s_bode_count);
 
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_SUMMARY_Y, "%-20.20s", summary);
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_SUMMARY_Y, "%-26.26s", summary);
 }
 
-/** @brief 首次进入 Bode 页：标题、上下 dB 标尺、绘图区、读数、摘要。 */
+/** @brief 首次进入 Bode 页：标题、三段 dB 标尺、绘图区、读数、摘要和按键提示。 */
 static void ui_bode_render_all(void)
 {
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_TITLE_Y, "%-20.20s",
-              "BODE K1=NXT HOLD=NEW");
+    char title[40];
+    (void)snprintf(title, sizeof(title), "BODE PLOT %lu PTS",
+                   (unsigned long)s_bode_count);
 
-    lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_TITLE_Y, "%-26.26s", title);
+
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
     lcd_print(&s_lcd, 0U, UI_BODE_Y0, "%+3d", (int)lroundf(s_bode_top_db));
-    lcd_print(&s_lcd, 0U, 80U, "%+3d", (int)lroundf(s_bode_bottom_db));
+    lcd_print(&s_lcd, 0U, 56U, "%+3d",
+              (int)lroundf(0.5f * (s_bode_top_db + s_bode_bottom_db)));
+    lcd_print(&s_lcd, 0U, 79U, "%+3d", (int)lroundf(s_bode_bottom_db));
 
     ui_bode_draw_plot();
     ui_bode_draw_readout();
     ui_bode_draw_summary();
+
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_HINT_Y, "%-26.26s",
+              "K1:NEXT HOLD:NEW SWEEP");
 }
 
 /** @brief 光标移动：只重画绘图区和读数行，标题/摘要保持不动。 */
@@ -506,13 +570,13 @@ void ui_init(void)
     lcd_init_dev(&s_lcd, LCD_1_80_INCH, LCD_ROTATE_90);
 
     /* 顶部约 8 px 被边框遮住：从 y=8 起画，第一行不切字。 */
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, 8U, "SIGNAL ANALYSER");
+    ui_draw_header();
 
-    lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "KEY1: SHORT/LONG");
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s",
+              "KEY1 SHORT=ACQ LONG=SWEEP");
 
-    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
     s_sweep_progress_ready = false;
     s_ready = true;
 }
@@ -525,14 +589,24 @@ void ui_show_result(const sa_result_t *result)
 
     ui_bode_leave();
     ui_clear_values();
+    ui_draw_header();
     s_sweep_progress_ready = false;
-    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
 
     ui_show_mv(UI_VALUE_Y0, "CH1 VPP:", result->channel[0].vpp);
     ui_show_mv((uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY), "CH2 VPP:", result->channel[1].vpp);
     ui_show_mv((uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)), "CH1  DC:", result->channel[0].dc_offset);
     ui_show_mv((uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)), "CH2  DC:", result->channel[1].dc_offset);
     ui_show_phase((uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)), result->phase_deg);
+    ui_show_gain((uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+                 result->channel[0].vpp, result->channel[1].vpp);
+    ui_show_signed_mv((uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)), "VPP DIFF:",
+                      result->channel[1].vpp - result->channel[0].vpp);
+    ui_show_signed_mv((uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)), "DC  DIFF:",
+                      result->channel[1].dc_offset - result->channel[0].dc_offset);
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "CAPTURE DONE");
 }
 
 void ui_show_text(const char *text)
@@ -541,9 +615,9 @@ void ui_show_text(const char *text)
         return;
     }
 
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    /* %-20s 定宽，短文本会补空格盖掉上一行残留。 */
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", text);
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    /* %-26s 定宽，短文本会补空格盖掉上一行残留。 */
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", text);
 }
 
 void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
@@ -559,19 +633,44 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
     /* 只在进入扫频页时清一次；后续更新原地覆盖，避免中间三行闪黑。 */
     if (!s_sweep_progress_ready) {
         ui_clear_values();
+        ui_draw_header();
         s_sweep_progress_ready = true;
     }
 
-    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    const measurement_point_t *points = measurement_points();
+    const measurement_point_t *last =
+        ((points != NULL) && (done > 0U)) ? &points[done - 1U] : NULL;
+    char gain[16];
+    char phase[16];
+    if (last != NULL) {
+        ui_bode_format_gain(last->gain_db, gain, sizeof(gain));
+        ui_format_phase(last->phase_deg, phase, sizeof(phase));
+    } else {
+        (void)snprintf(gain, sizeof(gain), "----");
+        (void)snprintf(phase, sizeof(phase), "----");
+    }
+
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0,
               "SWEEP   %3lu%%", (unsigned long)percent);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
               "FREQ  %8lu Hz", (unsigned long)freq_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "POINTS %3lu/%3lu", (unsigned long)done, (unsigned long)total);
+              "POINT %3lu/%3lu", (unsigned long)done, (unsigned long)total);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
+              "GAIN   %5s dB", gain);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
+              "PHASE  %5s deg", phase);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+              "FMIN   %lu Hz", (unsigned long)MEASUREMENT_F_MIN_HZ);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
+              "FMAX   %lu Hz", (unsigned long)MEASUREMENT_F_MAX_HZ);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
+              "LOG    %lu PTS/DEC",
+              (unsigned long)MEASUREMENT_POINTS_PER_DECADE);
 
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", "SWEEPING...");
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "SWEEPING...");
 }
 
 void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
@@ -582,24 +681,17 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
 
     ui_bode_leave();
     ui_clear_values();
+    ui_draw_header();
     s_sweep_progress_ready = false;
-    lcd_set_font(&s_lcd, FONT_1608, WHITE, BLACK);
+    lcd_set_font(&s_lcd, FONT_1206, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "SWEEP DONE");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
               "POINTS: %lu", (unsigned long)count);
 
-    if (isfinite(mid_gain_db)) {
-        const bool negative = mid_gain_db < 0.0f;
-        const uint32_t gain10 = (uint32_t)lroundf(fabsf(mid_gain_db) * 10.0f);
-        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-                  "MID GAIN: %s%lu.%lu dB",
-                  negative ? "-" : "",
-                  (unsigned long)(gain10 / 10U),
-                  (unsigned long)(gain10 % 10U));
-    } else {
-        lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-                  "MID GAIN: ----");
-    }
+    char gain[16];
+    ui_bode_format_gain(mid_gain_db, gain, sizeof(gain));
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
+              "MID GAIN: %s dB", gain);
 
     if (isfinite(cutoff_hz) && (cutoff_hz > 0.0f)) {
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
@@ -608,13 +700,23 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
                   "FC: ----");
     }
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
+              "FMIN: %lu Hz", (unsigned long)MEASUREMENT_F_MIN_HZ);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+              "FMAX: %lu Hz", (unsigned long)MEASUREMENT_F_MAX_HZ);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
+              "LOG:  %lu PTS/DEC",
+              (unsigned long)MEASUREMENT_POINTS_PER_DECADE);
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
+              "NO BODE DATA");
 
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20s", "SWEEP DONE");
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "SWEEP DONE");
 }
 
 void ui_show_error(const char *title, const char *reason, const char *hint1,
-                   const char *hint2, const char *hint3)
+                   const char *hint2, const char *hint3, const char *hint4,
+                   const char *hint5)
 {
     if (!s_ready) {
         return;
@@ -624,22 +726,30 @@ void ui_show_error(const char *title, const char *reason, const char *hint1,
     ui_clear_values();
     s_sweep_progress_ready = false;
 
-    lcd_set_font(&s_lcd, FONT_1608, RED, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "%-20.20s",
-              (title != NULL) ? title : "ERROR");
+    lcd_set_font(&s_lcd, FONT_1206, RED, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, 8U, "%-26.26s", (title != NULL) ? title : "ERROR");
 
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "%-26.26s",
+              (reason != NULL) ? reason : "UNKNOWN");
+
+    lcd_set_font(&s_lcd, FONT_1206, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-              "%-20.20s", (reason != NULL) ? reason : "UNKNOWN");
-
-    lcd_set_font(&s_lcd, FONT_1608, LGRAY, BLACK);
+              "%-26.26s", (hint1 != NULL) ? hint1 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "%-20.20s", (hint1 != NULL) ? hint1 : "");
+              "%-26.26s", (hint2 != NULL) ? hint2 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
-              "%-20.20s", (hint2 != NULL) ? hint2 : "");
+              "%-26.26s", (hint3 != NULL) ? hint3 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "%-20.20s", (hint3 != NULL) ? hint3 : "");
+              "%-26.26s", (hint4 != NULL) ? hint4 : "");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
+              "%-26.26s", (hint5 != NULL) ? hint5 : "");
 
-    lcd_set_font(&s_lcd, FONT_1608, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-20.20s", "KEY1/C TO RETRY");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
+              "%-26.26s", "CHECK WIRING & POWER");
+    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
+              "%-26.26s", "POWER CYCLE IF NEEDED");
+
+    lcd_set_font(&s_lcd, FONT_1206, YELLOW, BLACK);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "KEY1/C TO RETRY");
 }

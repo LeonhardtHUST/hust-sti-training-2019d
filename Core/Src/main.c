@@ -114,34 +114,41 @@ static const char *app_measurement_mode_text(measurement_mode_t mode)
   }
 }
 
-/* 错误码、LCD 上的简要原因和最多三行排查提示；code 同时用于 @STATUS。 */
+/* 错误码、LCD 上的简要原因和最多五行排查提示；code 同时用于 @STATUS。 */
 typedef struct {
   const char *code;
   const char *reason;
   const char *hint1;
   const char *hint2;
   const char *hint3;
+  const char *hint4;
+  const char *hint5;
 } app_error_text_t;
 
 static const app_error_text_t *app_measurement_error_text(measurement_error_t error)
 {
   static const app_error_text_t texts[] = {
       [MEASUREMENT_ERROR_NONE] = {"NONE", "UNKNOWN ERROR", "POWER CYCLE & RETRY",
-                                  "CHECK WIRING", ""},
+                                  "CHECK WIRING", "CHECK POWER", "CHECK FUSES", ""},
       [MEASUREMENT_ERROR_DDS] = {"DDS", "DDS NOT READY", "CHECK AD9959 WIRING",
-                                 "CHECK P3 5V/GND", "CHECK PD0-PD4"},
+                                 "CHECK P3 5V/GND", "CHECK PD0-PD4",
+                                 "CHECK REF CLOCK", "CHECK IO UPDATE"},
       [MEASUREMENT_ERROR_ACQ] = {"ACQ", "ADC/DMA START FAIL",
                                  "CHECK ADC CLOCK/DMA", "POWER CYCLE & RETRY",
-                                 "CHECK 3V3 SUPPLY"},
+                                 "CHECK 3V3 SUPPLY", "CHECK TIM6 TRIGGER",
+                                 "CHECK DMA1 CH1"},
       [MEASUREMENT_ERROR_TIMEOUT] = {"TIMEOUT", "ACQUISITION TIMEOUT",
                                      "CHECK ADC/DMA CLOCK", "CHECK INPUT SIGNAL",
-                                     "POWER CYCLE & RETRY"},
+                                     "POWER CYCLE & RETRY", "LOWER FMIN",
+                                     "CHECK DDS OUTPUT"},
       [MEASUREMENT_ERROR_SIGNAL] = {"SIGNAL", "NO INPUT SIGNAL",
                                     "CHECK CH1/CH2 WIRING", "CHECK DDS OUTPUT",
-                                    "INPUT TOO SMALL"},
+                                    "INPUT TOO SMALL", "CHECK FE/BE SWITCH",
+                                    "CHECK ATTENUATOR"},
       [MEASUREMENT_ERROR_RANGE] = {"RANGE", "SWEEP RANGE INVALID",
                                    "CHECK FMIN/FMAX", "CHECK POINT COUNT",
-                                   "REBUILD OR RESET"},
+                                   "REBUILD OR RESET", "FMIN MUST BE < FMAX",
+                                   "CHECK MEASUREMENT.H"},
   };
 
   const unsigned index = (unsigned)error;
@@ -388,7 +395,7 @@ int main(void)
       (void)snprintf(title, sizeof(title), "%s ERROR",
                      app_measurement_mode_text(measurement_mode()));
       ui_show_error(title, error_text->reason, error_text->hint1, error_text->hint2,
-                    error_text->hint3);
+                    error_text->hint3, error_text->hint4, error_text->hint5);
       if (last_reported_state != MEASUREMENT_ERROR) {
         last_reported_state = MEASUREMENT_ERROR;
         app_send_status();
