@@ -1,3 +1,6 @@
 # Characters kept in the TFT font subset (ASCII is always included).
 # Add a character here when a new Chinese UI string is introduced.
 电路特性测试仪故障诊断置信度次优输入输出电阻中低频高频不可观测歧义正常开路短路容量翻倍未检出证据不足长按返回双击测试阈值上次间隔结果次数通过太慢等待第二下错误检查扫频完成增益截止点数正在校准设置等待采集无信号超时接线电源重试存在已
+
+# Added for Simplified Chinese UI prompts.
+与丝于令位供保关减切前动十原参发合同后启命器围图地复失始对小就屏建式必或拟换新机构模步法波率相知端绪考自范衰要触败退钟降限险非须

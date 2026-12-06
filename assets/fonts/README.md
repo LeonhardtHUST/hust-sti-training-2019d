@@ -13,7 +13,7 @@ TFT UI 使用两套字体：
 `scripts/gen_font.py` 会先用 fontTools 做字符子集，再用 FreeType 在最终
 像素尺寸上做 hint：ASCII 1-bit、中文 8-bit 灰度，最后生成 C 数组。
 HarmonyOS 源字体有 7.9 MB，直接入库太重；这里提交的是按 `ui_chars.txt`
-预子集的 68 KB TTF。构建期仍会再次按字符集子集化并光栅化。生成的
+预子集的 80 KB TTF。构建期仍会再次按字符集子集化并光栅化。生成的
 `app/inc/ui_font_pack.h` 和 `app/src/ui_font_pack.c` 已提交，缺少
 Python 依赖的机器也能直接编译。
 

@@ -127,12 +127,12 @@ CH2/CH1 增益和 Vpp/DC 差值。
 双击窗口与交互测试由 `key_set_double_click_ms()` / `key_double_click_ms()`
 在运行期维护，`KEY_LONG_PRESS_MS` 仍固定 1000 ms，窗口上限 750 ms 保证不会
 把短按吞成长按。上位机 `T 1` 进入测试模式后，KEY1 短按只测间隔：TFT 显示
-`THRESHOLD / LAST CLICK / RESULT / CLICKS`，同时每按一次发一条
+`阈值 / 上次 / 结果 / 次数`，同时每按一次发一条
 `@CLICK ms=...,thr=...,ok=...,n=...,first=...` 给上位机，两边实时同步；
 长按或 `T 0` 退出测试。上位机还提供鼠标双击测试区，可在同一挡位下对照手感。
 
 标题行显示当前高亮对象（`HL=RAW` / `HL=FIT`），底部提示行为
-`1:NEXT 2:EXIT HOLD:HILITE`。
+`短按下点 长按切换 双击退出`。
 
 拟合算法分两套：TFT 用 `app/src/bode_fit.c` 的固定 9 点局部二次回归 + bisquare
 稳健重加权，无动态内存、约 1 万次浮点乘加；浏览器上位机用

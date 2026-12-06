@@ -147,6 +147,20 @@ int main(int argc, char **argv)
     snprintf(path, sizeof(path), "%s/ui_bode.ppm", dir);
     const unsigned bode_pixels = dump(path);
 
+    ui_show_sweep_progress(12U, 31U, 3162U);
+    snprintf(path, sizeof(path), "%s/ui_progress.ppm", dir);
+    (void)dump(path);
+
+    ui_show_sweep_summary(43.8f, 90000.0f, 31U);
+    snprintf(path, sizeof(path), "%s/ui_summary.ppm", dir);
+    (void)dump(path);
+
+    ui_show_error("扫频错误", "无输入信号", "检查 CH1/CH2 接线",
+                  "检查 DDS 输出", "输入太小", "检查前端/后端开关",
+                  "检查衰减器");
+    snprintf(path, sizeof(path), "%s/ui_error.ppm", dir);
+    (void)dump(path);
+
     printf("ui_render: home=%u click=%u fault=%u bode=%u\n",
            home_pixels, click_pixels, fault_pixels, bode_pixels);
     if ((home_pixels < 100U) || (click_pixels < 1000U) ||

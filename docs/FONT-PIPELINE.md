@@ -27,7 +27,7 @@ UI（Core/Src/ui.c）       HarmonyOS 标题/故障页 + JetBrains 等宽数值
   保持 `%-26s`、`%5d` 这些原有布局不变。
 - **字号**：两套字体的行高都按 12 px 排版；ASCII 6 px，中文 12 px。
 - **子集**：ASCII `0x20..0x7E` + `assets/fonts/ui_chars.txt` 里的汉字。
-  当前 95 个 ASCII + 187 个总码点，编译后字库约 28 KB Flash。
+  当前 95 个 ASCII + 156 个汉字（251 个总码点），编译后字库约 43 KB Flash。
 
 ## 2. 混合渲染：1-bit mono + 8-bit 灰度
 
@@ -66,7 +66,7 @@ UI（Core/Src/ui.c）       HarmonyOS 标题/故障页 + JetBrains 等宽数值
 - `lcd_begin_batch` / `lcd_end_batch`：Bode 页一次提交，避免每条线都
   触发一次 SPI 传输。
 
-RAM 从 22.6 KB 增加到 63576 B（128 KB 的 48.5%），Flash 为 100800 B
+RAM 从 22.6 KB 增加到 63576 B（128 KB 的 48.5%），Flash 为 111040 B
 （512 KB 的 19.2%，含字库与故障诊断）。SPI 仍按脏矩形传输，静态页面
 不会每帧重发整屏。
 

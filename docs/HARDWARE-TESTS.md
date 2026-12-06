@@ -16,10 +16,10 @@
 | --- | --- |
 | 命令 | `scripts/flash-windows.sh` 与 `scripts/flash-wsl.sh`（即 `pnpm flash` 的入口；WSL 构建 + Windows OpenOCD） |
 | 探针 | STLINK V2J35S7（API v2，VID:PID `0483:3748`） |
-| 目标电压 | 约 4.85 V（六次烧写：4.855703 / 4.852520 / 约 4.85 ×4） |
+| 目标电压 | 约 4.85 V（七次烧写：4.855703 / 4.852520 / 约 4.85 ×5） |
 | 芯片 | STM32G47/G48xx，512 KiB Flash，dual-bank，RDP level 0 |
-| 结果 | 六次均 `** Programming Finished **`、`** Verified OK **`、`** Resetting Target **` |
-| 镜像 | 最新一次 100800 B Flash（1-bit mono 斜线零 + 8-bit 灰度中文 + 单位列对齐） |
+| 结果 | 七次均 `** Programming Finished **`、`** Verified OK **`、`** Resetting Target **` |
+| 镜像 | 最新一次 111040 B Flash（简体中文提示 + 1-bit mono 斜线零 + 8-bit 灰度中文） |
 | 字体设置 | JetBrains Maple Mono Regular 10 px（1-bit）+ HarmonyOS Sans SC Medium 12 px（8-bit 灰度，FreeType hint） |
 
 这次只证明**镜像写入与校验**成功，不等价于功能验收。上电后的 LCD 方向/颜色、
@@ -62,7 +62,7 @@
 | S5-13 | 2019D 整机 | 按题目原文逐项测输入电阻、输出电阻、增益、幅频、截止频率 | 全部测量项与显示满足题目指标 |
 | S5-14 | TFT Bode 页与曲线高亮 | 扫频成功后观察 Bode 页；短按移动光标、长按切换高亮、双击退出 | 默认原始折线亮绿 2 px、拟合线暗蓝 1 px；长按后角色互换且标题 `HL=` 同步；双击回到摘要页，不用复位 |
 | S5-15 | 运行期扫频参数 | 上位机依次下发快速 / 精细 / 自定义 `W`，各启动一次扫频 | `@OK W` + `@STATUS fmin/fmax/cfgpts/settle` 回读一致；LCD 进度/结果页的 FMIN/FMAX 与 PTS/DEC 跟随本次配置；非法参数返回 `@ERR RANGE` 且不改变上次配置 |
-| S5-16 | 双击窗口与测试页 | 上位机选 200/450/750 ms 分别下发 `D`，再 `T 1` 连续短按 KEY1 | `@OK D`；`@STATUS dbl=` 回读一致；TFT 测试页 THRESHOLD/LAST CLICK/RESULT/CLICKS 实时刷新，长按退出回 READY |
+| S5-16 | 双击窗口与测试页 | 上位机选 200/450/750 ms 分别下发 `D`，再 `T 1` 连续短按 KEY1 | `@OK D`；`@STATUS dbl=` 回读一致；TFT 测试页 阈值/上次/结果/次数 实时刷新，长按退出回 就绪 |
 | S5-17 | 自动故障诊断 F | 正常板上发 `F`，记录耗时与 `@FAULT`；再依次替换 R1–R4 开路/短路、C1–C3 开路、C2/C3 翻倍 | 每次约 1.0 s（≤2 s）；`@FAULT code` 与故障一致；TFT 故障页同步；R2 开路/R4 短路至少标为 `R2O_R4S`；C1 翻倍标 `NONE` 且 flags=1 |
 | S5-18 | 故障模板实板标定 | 对每个故障态记录 `@FAULT` 的 rin/rout/mid/shape/hf/fl/fh，与 [被测放大器分析](DUT-ANALYSIS.md) 的标称表对照 | 正常态模板命中；β=60/300、Vcc 波动与电阻 5% 下不误报；C3 开路/C2 翻倍的相对变化可重复 |
 

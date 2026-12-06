@@ -3,7 +3,7 @@
  * @brief   LCD 呈现：1.8 寸 128x160 TFT（横屏 160x128、SPI2）上的结果与状态。
  *
  * 版式（横屏 160x128，6x12 ASCII 字模，26 字符 x 10 行）：
- *     y=8    副标题 "SIGNAL ANALYSER"
+ *     y=8    副标题 "电路特性测试仪"
  *     y=20   CH1 VPP: xxxx mV
  *     y=32   CH2 VPP: xxxx mV
  *     y=44   CH1  DC: xxxx mV
@@ -117,6 +117,14 @@ static void ui_draw_header(void)
 static void ui_clear_title_line(void)
 {
     lcd_fill(&s_lcd, 0U, 8U, (uint16_t)(s_lcd.hw->width - 1U), 19U, BLACK);
+}
+
+/** @brief 清空底部状态/提示行，避免切换页面时残留上一页的长中文。 */
+static void ui_clear_status_line(void)
+{
+    lcd_fill(&s_lcd, 0U, UI_STATUS_Y,
+             (uint16_t)(s_lcd.hw->width - 1U),
+             (uint16_t)(s_lcd.hw->height - 1U), BLACK);
 }
 
 /** @brief 清空 y=20..115 的数值区，避免短行覆盖长行后留下残字。 */
@@ -448,7 +456,7 @@ static void ui_bode_draw_readout(void)
     ui_bode_format_gain(s_bode_fit_db[s_bode_cursor], fitted, sizeof(fitted));
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
-    lcd_print(&s_lcd, UI_BODE_READ_X, UI_BODE_READ_Y, "F=%-5s G=%-5s FIT=%-5s",
+    lcd_print(&s_lcd, UI_BODE_READ_X, UI_BODE_READ_Y, "频%-5s 增%-5s 拟%-5s",
               frequency, gain, fitted);
 }
 
@@ -467,22 +475,23 @@ static void ui_bode_draw_summary(void)
     }
 
     char summary[64];
-    (void)snprintf(summary, sizeof(summary), "MID%-5s FC%-5s N=%lu", gain,
+    (void)snprintf(summary, sizeof(summary), "中%-5s 截%-5s 点%lu", gain,
                    frequency, (unsigned long)s_bode_count);
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_SUMMARY_Y, "%-26.26s", summary);
+    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_SUMMARY_Y, "%s", summary);
 }
 
 /** @brief 标题行：点数 + 当前高亮曲线，切换高亮时只重画这一行。 */
 static void ui_bode_draw_title(void)
 {
     char title[40];
-    (void)snprintf(title, sizeof(title), "BODE %luPTS HL=%s",
-                   (unsigned long)s_bode_count, s_bode_highlight_fit ? "FIT" : "RAW");
+    (void)snprintf(title, sizeof(title), "波特图 %lu点 %s",
+                   (unsigned long)s_bode_count, s_bode_highlight_fit ? "拟合" : "原始");
 
-    lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_TITLE_Y, "%-26.26s", title);
+    ui_clear_title_line();
+    lcd_set_font(&s_lcd, FONT_UI_TEXT, YELLOW, BLACK);
+    lcd_show_text(&s_lcd, UI_VALUE_X, UI_BODE_TITLE_Y, title);
 }
 
 /** @brief 首次进入 Bode 页：标题、三段 dB 标尺、绘图区、读数、摘要和按键提示。 */
@@ -500,9 +509,10 @@ static void ui_bode_render_all(void)
     ui_bode_draw_readout();
     ui_bode_draw_summary();
 
-    lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_BODE_HINT_Y, "%-26.26s",
-              "1:NEXT 2:EXIT HOLD:HILITE");
+    lcd_set_font(&s_lcd, FONT_UI_TEXT, LGRAY, BLACK);
+    ui_clear_status_line();
+    lcd_show_text(&s_lcd, UI_VALUE_X, UI_BODE_HINT_Y,
+                  "短按下点 长按切换 双击退出");
 }
 
 /** @brief 光标移动：只重画绘图区和读数行，标题/摘要保持不动。 */
@@ -642,7 +652,7 @@ void ui_init(void)
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s",
-              "KEY1 SHORT=ACQ LONG=SWEEP");
+              "短按采集 长按扫频");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
     s_sweep_progress_ready = false;
@@ -676,7 +686,8 @@ void ui_show_result(const sa_result_t *result)
                       result->channel[1].dc_offset - result->channel[0].dc_offset);
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "CAPTURE DONE");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "采集完成");
 }
 
 void ui_show_text(const char *text)
@@ -686,7 +697,7 @@ void ui_show_text(const char *text)
     }
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    /* %-26s 定宽，短文本会补空格盖掉上一行残留。 */
+    ui_clear_status_line();
     lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", text);
 }
 
@@ -703,7 +714,8 @@ void ui_show_home(void)
     s_sweep_progress_ready = false;
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "READY");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "就绪");
 }
 
 void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
@@ -723,37 +735,38 @@ void ui_show_click_test(uint32_t threshold_ms, uint32_t interval_ms,
     lcd_show_text(&s_lcd, UI_VALUE_X, 8U, "双击测试");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "THRESHOLD: %lu ms",
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "阈值: %lu ms",
               (unsigned long)threshold_ms);
     if (have_interval) {
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-                  "LAST CLICK: %lu ms", (unsigned long)interval_ms);
+                  "上次: %lu ms", (unsigned long)interval_ms);
     } else {
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-                  "LAST CLICK: ----");
+                  "上次: ----");
     }
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, pass ? GREEN : (have_interval ? RED : LGRAY),
                  BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "RESULT: %s", !have_interval ? "WAIT 2ND" : (pass ? "PASS" : "TOO SLOW"));
+              "结果: %s", !have_interval ? "等待第二下" : (pass ? "通过" : "太慢"));
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
-              "CLICKS: %lu", (unsigned long)count);
+              "次数: %lu", (unsigned long)count);
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "HOST: D <ms> T 0/1");
+              "上位机: D/T 命令");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
-              "HOLD KEY1: EXIT");
+              "长按退出");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
-              "SHORT: MEASURE GAP");
+              "短按测间隔");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "TFT + HOST LIVE");
+              "屏与上位机同步");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "TEST MODE");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "测试模式");
 }
 
 /** @brief 把 0.01 dB 整数格式化成 "-51.88" 这样的文本。 */
@@ -827,10 +840,11 @@ void ui_show_fault(const ui_fault_view_t *view)
                   "长按返回");
     lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "F: RIN ROUT SWEEP");
+              "按 F 自动诊断");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "DIAG DONE");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "诊断完成");
     lcd_end_batch(&s_lcd);
     s_fault_active = true;
 }
@@ -882,26 +896,27 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0,
-              "SWEEP   %3lu%%", (unsigned long)percent);
+              "扫频   %3lu%%", (unsigned long)percent);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-              "FREQ  %8lu Hz", (unsigned long)freq_hz);
+              "频率  %8lu Hz", (unsigned long)freq_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "POINT %3lu/%3lu", (unsigned long)done, (unsigned long)total);
+              "点数 %3lu/%3lu", (unsigned long)done, (unsigned long)total);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
-              "GAIN   %5s dB", gain);
+              "增益   %5s dB", gain);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "PHASE  %5s deg", phase);
+              "相位   %5s deg", phase);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
-              "FMIN   %lu Hz", (unsigned long)config.f_min_hz);
+              "下限   %lu Hz", (unsigned long)config.f_min_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
-              "FMAX   %lu Hz", (unsigned long)config.f_max_hz);
+              "上限   %lu Hz", (unsigned long)config.f_max_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "LOG %lu.%lu PTS/DEC",
+              "对数 %lu.%lu 点/十倍频",
               (unsigned long)(points_per_decade10 / 10U),
               (unsigned long)(points_per_decade10 % 10U));
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "SWEEPING...");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "扫频中...");
 }
 
 void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
@@ -925,35 +940,36 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
     ui_draw_header();
     s_sweep_progress_ready = false;
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "SWEEP DONE");
+    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "扫频完成");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-              "POINTS: %lu", (unsigned long)count);
+              "点数: %lu", (unsigned long)count);
 
     char gain[16];
     ui_bode_format_gain(mid_gain_db, gain, sizeof(gain));
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "MID GAIN: %s dB", gain);
+              "中频增益: %s dB", gain);
 
     if (isfinite(cutoff_hz) && (cutoff_hz > 0.0f)) {
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
-                  "FC: %lu Hz", (unsigned long)lroundf(cutoff_hz));
+                  "截止: %lu Hz", (unsigned long)lroundf(cutoff_hz));
     } else {
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
-                  "FC: ----");
+                  "截止: ----");
     }
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "FMIN: %lu Hz", (unsigned long)config.f_min_hz);
+              "下限: %lu Hz", (unsigned long)config.f_min_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
-              "FMAX: %lu Hz", (unsigned long)config.f_max_hz);
+              "上限: %lu Hz", (unsigned long)config.f_max_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
-              "LOG %lu.%lu PTS/DEC",
+              "对数 %lu.%lu 点/十倍频",
               (unsigned long)(points_per_decade10 / 10U),
               (unsigned long)(points_per_decade10 % 10U));
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "1:ACQ  HOLD:SWEEP");
+              "短按采集 长按扫频");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "SWEEP DONE");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "扫频完成");
 }
 
 void ui_show_error(const char *title, const char *reason, const char *hint1,
@@ -968,30 +984,33 @@ void ui_show_error(const char *title, const char *reason, const char *hint1,
     ui_clear_values();
     s_sweep_progress_ready = false;
 
-    lcd_set_font(&s_lcd, FONT_UI_MONO, RED, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, 8U, "%-26.26s", (title != NULL) ? title : "ERROR");
+    ui_clear_title_line();
+    lcd_set_font(&s_lcd, FONT_UI_TEXT, RED, BLACK);
+    lcd_show_text(&s_lcd, UI_VALUE_X, 8U, (title != NULL) ? title : "错误");
 
-    lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_VALUE_Y0, "%-26.26s",
-              (reason != NULL) ? reason : "UNKNOWN");
+    lcd_set_font(&s_lcd, FONT_UI_TEXT, YELLOW, BLACK);
+    lcd_show_text(&s_lcd, UI_VALUE_X, UI_VALUE_Y0,
+                  (reason != NULL) ? reason : "未知错误");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY),
-              "%-26.26s", (hint1 != NULL) ? hint1 : "");
+              "%s", (hint1 != NULL) ? hint1 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "%-26.26s", (hint2 != NULL) ? hint2 : "");
+              "%s", (hint2 != NULL) ? hint2 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
-              "%-26.26s", (hint3 != NULL) ? hint3 : "");
+              "%s", (hint3 != NULL) ? hint3 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "%-26.26s", (hint4 != NULL) ? hint4 : "");
+              "%s", (hint4 != NULL) ? hint4 : "");
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
-              "%-26.26s", (hint5 != NULL) ? hint5 : "");
+              "%s", (hint5 != NULL) ? hint5 : "");
 
-    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
-              "%-26.26s", "CHECK WIRING & POWER");
-    lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
-              "%-26.26s", "POWER CYCLE IF NEEDED");
+    lcd_set_font(&s_lcd, FONT_UI_TEXT, LGRAY, BLACK);
+    lcd_show_text(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
+                  "检查接线与供电");
+    lcd_show_text(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (7U * UI_VALUE_DY)),
+                  "必要时重新上电");
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
-    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "KEY1/C TO RETRY");
+    ui_clear_status_line();
+    lcd_print(&s_lcd, UI_VALUE_X, UI_STATUS_Y, "%-26.26s", "KEY1/C 重试");
 }

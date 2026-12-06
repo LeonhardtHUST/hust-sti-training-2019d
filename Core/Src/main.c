@@ -124,6 +124,19 @@ static const char *app_measurement_mode_text(measurement_mode_t mode)
   }
 }
 
+static const char *app_measurement_mode_text_zh(measurement_mode_t mode)
+{
+  switch (mode) {
+  case MEASUREMENT_MODE_RIN:
+    return "输入电阻";
+  case MEASUREMENT_MODE_ROUT:
+    return "输出电阻";
+  case MEASUREMENT_MODE_SWEEP:
+  default:
+    return "扫频";
+  }
+}
+
 /* 错误码、LCD 上的简要原因和最多五行排查提示；code 同时用于 @STATUS。 */
 typedef struct {
   const char *code;
@@ -138,27 +151,27 @@ typedef struct {
 static const app_error_text_t *app_measurement_error_text(measurement_error_t error)
 {
   static const app_error_text_t texts[] = {
-      [MEASUREMENT_ERROR_NONE] = {"NONE", "UNKNOWN ERROR", "POWER CYCLE & RETRY",
-                                  "CHECK WIRING", "CHECK POWER", "CHECK FUSES", ""},
-      [MEASUREMENT_ERROR_DDS] = {"DDS", "DDS NOT READY", "CHECK AD9959 WIRING",
-                                 "CHECK P3 5V/GND", "CHECK PD0-PD4",
-                                 "CHECK REF CLOCK", "CHECK IO UPDATE"},
-      [MEASUREMENT_ERROR_ACQ] = {"ACQ", "ADC/DMA START FAIL",
-                                 "CHECK ADC CLOCK/DMA", "POWER CYCLE & RETRY",
-                                 "CHECK 3V3 SUPPLY", "CHECK TIM6 TRIGGER",
-                                 "CHECK DMA1 CH1"},
-      [MEASUREMENT_ERROR_TIMEOUT] = {"TIMEOUT", "ACQUISITION TIMEOUT",
-                                     "CHECK ADC/DMA CLOCK", "CHECK INPUT SIGNAL",
-                                     "POWER CYCLE & RETRY", "LOWER FMIN",
-                                     "CHECK DDS OUTPUT"},
-      [MEASUREMENT_ERROR_SIGNAL] = {"SIGNAL", "NO INPUT SIGNAL",
-                                    "CHECK CH1/CH2 WIRING", "CHECK DDS OUTPUT",
-                                    "INPUT TOO SMALL", "CHECK FE/BE SWITCH",
-                                    "CHECK ATTENUATOR"},
-      [MEASUREMENT_ERROR_RANGE] = {"RANGE", "SWEEP RANGE INVALID",
-                                   "CHECK FMIN/FMAX", "CHECK POINT COUNT",
-                                   "REBUILD OR RESET", "FMIN MUST BE < FMAX",
-                                   "CHECK MEASUREMENT.H"},
+      [MEASUREMENT_ERROR_NONE] = {"NONE", "未知错误", "重新上电重试",
+                                  "检查接线", "检查供电", "检查保险丝", ""},
+      [MEASUREMENT_ERROR_DDS] = {"DDS", "DDS 未就绪", "检查 AD9959 接线",
+                                 "检查 P3 5V/地", "检查 PD0-PD4",
+                                 "检查参考时钟", "检查 IO UPDATE"},
+      [MEASUREMENT_ERROR_ACQ] = {"ACQ", "ADC/DMA 启动失败",
+                                 "检查 ADC 时钟/DMA", "重新上电重试",
+                                 "检查 3V3 供电", "检查 TIM6 触发",
+                                 "检查 DMA1 CH1"},
+      [MEASUREMENT_ERROR_TIMEOUT] = {"TIMEOUT", "采集超时",
+                                     "检查 ADC/DMA 时钟", "检查输入信号",
+                                     "重新上电重试", "降低下限频率",
+                                     "检查 DDS 输出"},
+      [MEASUREMENT_ERROR_SIGNAL] = {"SIGNAL", "无输入信号",
+                                    "检查 CH1/CH2 接线", "检查 DDS 输出",
+                                    "输入太小", "检查前端/后端开关",
+                                    "检查衰减器"},
+      [MEASUREMENT_ERROR_RANGE] = {"RANGE", "扫频范围非法",
+                                   "检查 FMIN/FMAX", "检查点数",
+                                   "重新构建或复位", "FMIN 必须小于 FMAX",
+                                   "检查 measurement.h"},
   };
 
   const unsigned index = (unsigned)error;
@@ -378,7 +391,7 @@ static bool app_diag_handle_report(void)
     app_diag_report_result(&result);
   } else {
     host_link_send_error("NODATA");
-    ui_show_text("DIAG NO DATA");
+    ui_show_text("诊断无数据");
   }
 
   app_diag_step = APP_DIAG_IDLE;
@@ -527,7 +540,7 @@ int main(void)
       } else if (measurement_state() == MEASUREMENT_IDLE) {
         if (acq_start() == ACQ_ERROR) {
           acq_reset();
-          ui_show_text("ACQ ERROR");
+          ui_show_text("采集错误");
         }
       }
     } else if (key_event == KEY_EVENT_SWEEP) {
@@ -544,15 +557,15 @@ int main(void)
         ui_bode_leave();
         if (measurement_is_active()) {
           measurement_abort();
-          ui_show_text("SWEEP ABORT");
+          ui_show_text("扫频中止");
         } else if (dds_board_is_ready()) {
           if (measurement_start()) {
-            ui_show_text("SWEEP START");
+            ui_show_text("扫频开始");
           } else {
-            ui_show_text("SWEEP ERROR");
+            ui_show_text("扫频错误");
           }
         } else {
-          ui_show_text("DDS N/A");
+          ui_show_text("DDS 未就绪");
         }
       }
     }
@@ -740,8 +753,8 @@ int main(void)
           }
           (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
         } else {
-          ui_show_text((measurement_mode() == MEASUREMENT_MODE_RIN) ? "RIN DONE"
-                                                                    : "ROUT DONE");
+          ui_show_text((measurement_mode() == MEASUREMENT_MODE_RIN) ? "输入电阻完成"
+                                                                    : "输出电阻完成");
         }
 
         /* REPORT / ERROR 时主动上报一次完整状态，上位机不用轮询；
@@ -759,9 +772,9 @@ int main(void)
       }
       const app_error_text_t *error_text =
           app_measurement_error_text(measurement_error());
-      char title[16];
-      (void)snprintf(title, sizeof(title), "%s ERROR",
-                     app_measurement_mode_text(measurement_mode()));
+      char title[24];
+      (void)snprintf(title, sizeof(title), "%s错误",
+                     app_measurement_mode_text_zh(measurement_mode()));
       ui_show_error(title, error_text->reason, error_text->hint1, error_text->hint2,
                     error_text->hint3, error_text->hint4, error_text->hint5);
       if (last_reported_state != MEASUREMENT_ERROR) {
@@ -770,7 +783,7 @@ int main(void)
       }
       measurement_ack();
       if (diag_error) {
-        ui_show_text("DIAG ABORT");
+        ui_show_text("诊断中止");
       }
     } else {
       if (ui_state == MEASUREMENT_IDLE) {
