@@ -142,6 +142,9 @@ extern "C" {
  *    └────┴───────────────┴────────────────────────────────────────────┘
  *    配套的 LCD 例程把这几个脚当普通 GPIO 用（RST/BLK/CS/DC），
  *    所以下面的名字按"板上网络"取，接屏幕时按例程那样配成 GPIO_Output 即可。
+ *    这组 LCD 网络同时引到 P2（2x22、2.54 mm）IO 排针，可飞线：
+ *      PA5=P2-14、PA6=P2-13、PA7=P2-16、PB13=P2-35、PB14=P2-36、PB15=P2-37；
+ *    P2-1=GND、P2-2=3V3。完整接线见 docs/LCD-WIRING.md。
  * ========================================================================== */
 #define XPULSE_EXT_SPI1_MOSI_Pin        GPIO_PIN_7  /* PA7，pin 29 */
 #define XPULSE_EXT_SPI1_MOSI_GPIO_Port  GPIOA

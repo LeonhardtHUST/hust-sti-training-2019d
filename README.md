@@ -24,6 +24,7 @@ L5 硬件测试范围，未在本次代码工作中冒充完成。
 - [架构说明](docs/architecture.md)
 - [上位机 USB CDC 协议](docs/HOST-PROTOCOL.md)
 - [AD9959 与三板测量接线](docs/HARDWARE-WIRING.md)
+- [LCD 2.54 飞线接线](docs/LCD-WIRING.md)
 - [硬件实测缺项](docs/HARDWARE-TESTS.md)
 
 ## 目标平台

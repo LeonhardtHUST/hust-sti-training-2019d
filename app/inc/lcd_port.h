@@ -6,11 +6,13 @@
  *          - 控制脚用本文件的宏，不依赖 CubeMX 生成的 LCD_* / PA*_Pin 宏；
  *          - SPI 句柄用 extern hspi2（定义在 CubeMX 生成的 Core/Src/main.c）。
  *
- *          引脚取自 xpulse.h 第 7 节 FPC1 排针：
- *            RST = PA5，BLK = PA6，CS = PA7，DC = PB14；
- *            SCK = PB13，MOSI = PB15（SPI2，1-line 主机发）。
+ *          引脚取自 xpulse.h 第 7 节 FPC1 排针，同时也在 P2（2x22 2.54 mm）
+ *          IO 排针上引出，可直接飞线：
+ *            RST = PA5（P2-14），BLK = PA6（P2-13），CS = PA7（P2-16），
+ *            DC = PB14（P2-36），SCK = PB13（P2-35），MOSI = PB15（P2-37）。
  *          例程把这组脚当普通 GPIO 用，本工程在 .ioc 里同样配成 GPIO_Output。
  *          电平语义沿用例程：RST / CS 低有效，BLK 高有效，DC 高 = 数据。
+ *          飞线接线见 docs/LCD-WIRING.md。
  */
 
 #ifndef LCD_PORT_H
