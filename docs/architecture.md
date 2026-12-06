@@ -5,9 +5,9 @@
 `key`（短按/长按去抖）、`uart_stream`（USB CDC，含扫频 CSV）、`ui`（1.8 寸
 128x160 TFT，横屏 160x128，含扫频页）均已实现并接入主循环。
 软件五的 `dds`（AD9959 寄存器编码）、`dds_board`（PD0–PD4 位翻转，已启用）、
-`sweep_math`（对数频点/增益/截止频率/电阻公式）、`board_control`（FE/BE PhotoMOS）
-和 `measurement`（非阻塞扫频 + RIN/ROUT 两步测量）也已实现；实际幅度、通道增益与
-PhotoMOS 吸合电流仍需上板标定。
+`sweep_math`（对数频点/增益/截止频率/电阻公式）、`bode_fit`（TFT 用固定邻域
+局部二次稳健拟合）、`board_control`（FE/BE PhotoMOS）和 `measurement`（非阻塞扫频
++ RIN/ROUT 两步测量）也已实现；实际幅度、通道增益与 PhotoMOS 吸合电流仍需上板标定。
 接口仍可调整，动已完成模块前先核对它的调用方。
 
 ## 模块边界
@@ -23,7 +23,8 @@ uart_stream
   采样数据输出：把整帧数据交给上位机（VOFA+ 等），不参与计算
 
 ui
-  LCD 呈现：初始化屏幕、显示数值与状态，不参与计算
+  LCD 呈现：初始化屏幕、显示数值/状态/Bode 页，不参与业务计算；
+  幅频拟合由纯 C 的 bode_fit 提供，ui 只负责把结果画成淡色曲线
 
 key
   用户输入：扫描、去抖、产出事件，不直接调用业务模块
@@ -44,6 +45,10 @@ sweep_math
   Software V 的纯计算：对数频点、增益 dB、-3 dB 截止频率、输入/输出电阻；
   不依赖 HAL，可在主机上做 L2
 
+bode_fit
+  Software V 的纯计算：固定邻域局部二次回归 + bisquare 稳健重加权；
+  不用动态内存，不依赖 HAL，可在主机上做 L2
+
 measurement
   Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis →
   board_control，支持 SWEEP / RIN / ROUT，并用 sweep_math 生成频点与派生量
@@ -62,10 +67,11 @@ measurement ──► dds, acquisition, signal_analysis, sweep_math, board_contr
 dds_board ──► dds, xpulse.h（HAL 只出现在这一层）
 board_control ──► xpulse.h（HAL 只出现在这一层）
 host_link ──► uart_stream（只发控制应答）
-ui ──► signal_analysis（仅依赖结果结构体）
+ui ──► signal_analysis, bode_fit, measurement（仅依赖结果结构体）
 uart_stream ──► measurement（仅依赖结果结构体，用于 CSV）
 signal_analysis ──► acquisition（仅依赖采样帧视图）
 sweep_math ──► 无
+bode_fit ──► 无
 
 PC 浏览器（Web Serial） ──► USB CDC ──► host_link / uart_stream
 ```

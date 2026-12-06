@@ -5,6 +5,7 @@
  * 这里不依赖打包器，也不 import npm 包。
  */
 
+import { fitBodeCurve } from '../src/core/index.ts';
 import type { SweepPoint } from '../src/core/index.ts';
 import { formatFrequency } from './ui.ts';
 
@@ -15,6 +16,7 @@ const FONT = '11px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
 const CH1_COLOR = '#38bdf8';
 const CH2_COLOR = '#fb7185';
 const GAIN_COLOR = '#34d399';
+const FIT_COLOR = 'rgba(148, 163, 184, 0.62)';
 const REFERENCE_COLOR = '#fbbf24';
 
 const SAMPLE_INTERVAL_MS = 0.0025;
@@ -260,6 +262,14 @@ export class BodePlot {
             value === null ? '—' : formatFrequency(10 ** value),
         },
         {
+          label: '拟合',
+          stroke: FIT_COLOR,
+          width: 2.4,
+          points: { show: false },
+          value: (_self, value) =>
+            value === null ? '—' : `${value.toFixed(2)} dB`,
+        },
+        {
           label: '增益',
           stroke: GAIN_COLOR,
           width: 1.8,
@@ -279,7 +289,7 @@ export class BodePlot {
       ],
     };
 
-    this.#plot = new uPlot(options, [[], [], []], host);
+    this.#plot = new uPlot(options, [[], [], [], []], host);
     this.#resizeObserver = new ResizeObserver(() => {
       this.#resize();
     });
@@ -302,26 +312,26 @@ export class BodePlot {
       return;
     }
 
-    const x: number[] = [];
-    const gain: number[] = [];
+    const fit = fitBodeCurve(ordered);
+    const x: number[] = fit.xLog;
+    const gain: number[] = fit.gainDb;
+    const fitted: number[] = fit.fitDb;
     const reference: Array<number | null> = [];
     const hasReference = Number.isFinite(midGainDb);
     const threshold = hasReference ? midGainDb - 3 : null;
 
-    for (const point of ordered) {
-      x.push(Math.log10(point.freqHz));
-      gain.push(point.gainDb);
+    for (let index = 0; index < x.length; index += 1) {
       reference.push(threshold);
     }
 
     this.#empty.hidden = true;
-    this.#plot.setData([x, gain, reference]);
+    this.#plot.setData([x, fitted, gain, reference]);
   }
 
   clear(text = '等待扫频数据（S）'): void {
     this.#empty.textContent = text;
     this.#empty.hidden = false;
-    this.#plot.setData([[], [], []]);
+    this.#plot.setData([[], [], [], []]);
   }
 
   destroy(): void {

@@ -37,4 +37,9 @@ echo "== test_host_link =="
     -lm -o "$BUILD/test_host_link"
 "$BUILD/test_host_link"
 
+echo "== test_bode_fit =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_bode_fit.c" "$ROOT/app/src/bode_fit.c" \
+    -lm -o "$BUILD/test_bode_fit"
+"$BUILD/test_bode_fit"
+
 echo "all host tests passed"

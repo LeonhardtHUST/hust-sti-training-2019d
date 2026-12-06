@@ -27,6 +27,12 @@ export { analyzeWaveform, toVolts } from './analysis/waveform.ts';
 export type { AnalysisConfig, WaveformAnalysis } from './analysis/waveform.ts';
 export { analyzeSweep } from './analysis/sweep.ts';
 export type { SweepAnalysis } from './analysis/sweep.ts';
+export { fitBodeCurve } from './analysis/bode-fit.ts';
+export type {
+  BodeFitInput,
+  BodeFitOptions,
+  BodeFitResult,
+} from './analysis/bode-fit.ts';
 
 export {
   DEFAULT_ANALYSIS_CONFIG,

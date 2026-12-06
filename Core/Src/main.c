@@ -240,16 +240,20 @@ int main(void)
     }
 
     /* KEY1（PB8/BOOT0）：短按单次采集，长按启动/中止扫频。
+     * Bode 页是例外：短按移动频点光标，长按仍启动一次新扫频。
      * 去抖与边沿判定在 key 模块，引脚语义统一走 xpulse.h。 */
     const key_event_t key_event = key_poll();
     if (key_event == KEY_EVENT_ACQUIRE) {
-      if (measurement_state() == MEASUREMENT_IDLE) {
+      if (ui_bode_active()) {
+        ui_bode_cursor_next();
+      } else if (measurement_state() == MEASUREMENT_IDLE) {
         if (acq_start() == ACQ_ERROR) {
           acq_reset();
           ui_show_text("ACQ ERROR");
         }
       }
     } else if (key_event == KEY_EVENT_SWEEP) {
+      ui_bode_leave();
       if (measurement_is_active()) {
         measurement_abort();
         ui_show_text("SWEEP ABORT");
@@ -275,6 +279,7 @@ int main(void)
       if (measurement_state() != MEASUREMENT_IDLE) {
         host_link_send_error("BUSY");
       } else {
+        ui_bode_leave();
         const acq_status_t status = acq_start();
         if (status == ACQ_OK) {
           host_link_send_ok("C");
@@ -291,6 +296,7 @@ int main(void)
       } else if (!dds_board_is_ready()) {
         host_link_send_error("DDS");
       } else if (measurement_start()) {
+        ui_bode_leave();
         host_link_send_ok("S");
       } else {
         host_link_send_error("SWEEP");
@@ -302,6 +308,7 @@ int main(void)
       } else if (!dds_board_is_ready()) {
         host_link_send_error("DDS");
       } else if (measurement_start_mode(MEASUREMENT_MODE_RIN)) {
+        ui_bode_leave();
         host_link_send_ok("R");
       } else {
         host_link_send_error("RIN");
@@ -313,12 +320,14 @@ int main(void)
       } else if (!dds_board_is_ready()) {
         host_link_send_error("DDS");
       } else if (measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
+        ui_bode_leave();
         host_link_send_ok("O");
       } else {
         host_link_send_error("ROUT");
       }
       break;
     case ABORT:
+      ui_bode_leave();
       measurement_abort();
       acq_reset();
       host_link_send_ok("A");
@@ -352,8 +361,13 @@ int main(void)
     const measurement_state_t ui_state = measurement_state();
     if (ui_state == MEASUREMENT_REPORT) {
       if (measurement_mode() == MEASUREMENT_MODE_SWEEP) {
-        ui_show_sweep_summary(measurement_mid_gain_db(), measurement_cutoff_hz(),
-                              progress_count);
+        /* 有效点足够时直接进入 Bode 页（含淡色拟合曲线）；否则退回数值摘要。 */
+        if (!ui_show_sweep_bode(measurement_points(), progress_count,
+                                measurement_mid_gain_db(),
+                                measurement_cutoff_hz())) {
+          ui_show_sweep_summary(measurement_mid_gain_db(),
+                                measurement_cutoff_hz(), progress_count);
+        }
         (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
       } else {
         ui_show_text((measurement_mode() == MEASUREMENT_MODE_RIN) ? "RIN DONE"

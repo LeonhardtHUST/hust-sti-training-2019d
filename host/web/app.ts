@@ -752,9 +752,14 @@ function buildDemoSweep(): SweepResult {
   for (let index = 0; index < DEMO_SWEEP_POINTS; index += 1) {
     const frequency = DEMO_SWEEP_MIN_HZ * ratio ** index;
     const gainLinear = 1 / Math.sqrt(1 + (frequency / DEMO_SWEEP_CUTOFF_HZ) ** 2);
-    const gainDb = 20 * Math.log10(gainLinear);
+    const idealGainDb = 20 * Math.log10(gainLinear);
+    // 给演示数据加一点确定性纹波，让淡色拟合曲线和原始折线可区分；
+    // 真实固件数据由扫频噪声自然产生类似效果。
+    const rippleDb =
+      0.7 * Math.sin(index * 1.9) + 0.35 * Math.cos(index * 3.7);
+    const gainDb = idealGainDb + rippleDb;
     const phaseDeg = (-Math.atan(frequency / DEMO_SWEEP_CUTOFF_HZ) * 180) / Math.PI;
-    const outputVppMv = DEMO_INPUT_VPP_MV * gainLinear;
+    const outputVppMv = DEMO_INPUT_VPP_MV * 10 ** (gainDb / 20);
 
     points.push({
       freqHz: frequency,
