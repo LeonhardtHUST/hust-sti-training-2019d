@@ -1,12 +1,13 @@
 # 架构说明
 
-本文件描述**模块边界与依赖方向**，不记录引脚定义或算法细节。截至 2026-12-05：
+本文件描述**模块边界与依赖方向**，不记录引脚定义或算法细节。截至 2026-12-06：
 `acquisition`（TIM6 → ADC1 → DMA1）、`signal_analysis`（直流偏置、峰峰值、相位）、
 `key`（短按/长按去抖）、`uart_stream`（USB CDC，含扫频 CSV）、`ui`（ST7789，
 含扫频页）均已实现并接入主循环。
-软件五的 `dds`（AD9959 寄存器编码）、`dds_board`（板级绑定，默认关闭）、
-`sweep_math`（对数频点/增益/截止频率/电阻公式）和 `measurement`（非阻塞扫频状态机）
-也已实现；AD9959 具体引脚未确认，属于硬件缺项。
+软件五的 `dds`（AD9959 寄存器编码）、`dds_board`（PD0–PD4 位翻转，已启用）、
+`sweep_math`（对数频点/增益/截止频率/电阻公式）、`board_control`（FE/BE PhotoMOS）
+和 `measurement`（非阻塞扫频 + RIN/ROUT 两步测量）也已实现；实际幅度、通道增益与
+PhotoMOS 吸合电流仍需上板标定。
 接口仍可调整，动已完成模块前先核对它的调用方。
 
 ## 模块边界
@@ -32,28 +33,34 @@ dds
   串行时序由注入的 dds_bus_t 提供，本身不依赖 HAL
 
 dds_board
-  AD9959 的 HAL 板级绑定：SPI、CS、RESET、IO_UPDATE 与时钟参数；
-  引脚未确认时默认关闭，只返回未就绪
+  AD9959 的 HAL 板级绑定：PD0–PD4 位翻转串行口、RESET、IO_UPDATE 与时钟参数；
+  platformio.ini 的 -DXPULSE_DDS_ENABLED 控制是否编译
+
+board_control
+  三板测量链的 FE/BE PhotoMOS：PD5 切换前端 10 kΩ，PD6 切换后端 1 kΩ；
+  只暴露“串联/负载是否接入”的板级语义，不暴露 HAL 类型
 
 sweep_math
   Software V 的纯计算：对数频点、增益 dB、-3 dB 截止频率、输入/输出电阻；
   不依赖 HAL，可在主机上做 L2
 
 measurement
-  Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis，
-  并用 sweep_math 生成频点与派生量
+  Software V 的测量编排：按状态机串起 dds → acquisition → signal_analysis →
+  board_control，支持 SWEEP / RIN / ROUT，并用 sweep_math 生成频点与派生量
 
 host_link
   USB CDC 上位机控制通道：ISR 只把字节放进环形缓冲，主循环解析
-  C/S/A/?/V 并通过 uart_stream 发送 @OK/@ERR/@STATUS/@VERSION
+  C/S/R/O/A/?/V 并通过 uart_stream 发送 @OK/@ERR/@STATUS/@VERSION
 ```
 
 ## 依赖方向
 
 ```text
-main ──► key, acquisition, signal_analysis, ui, uart_stream, measurement, dds_board, host_link
-measurement ──► dds, acquisition, signal_analysis, sweep_math
+main ──► key, acquisition, signal_analysis, ui, uart_stream, measurement, dds_board,
+         board_control, host_link
+measurement ──► dds, acquisition, signal_analysis, sweep_math, board_control
 dds_board ──► dds, xpulse.h（HAL 只出现在这一层）
+board_control ──► xpulse.h（HAL 只出现在这一层）
 host_link ──► uart_stream（只发控制应答）
 ui ──► signal_analysis（仅依赖结果结构体）
 uart_stream ──► measurement（仅依赖结果结构体，用于 CSV）
@@ -93,11 +100,11 @@ PC 浏览器（Web Serial） ──► USB CDC ──► host_link / uart_stream
 ```text
 HAL_Init → SystemClock_Config → GPIO（CubeMX 生成）
         → acq_init → uart_stream_init → ui_init → key_init
-        → measurement_init → dds_board_init（未启用时返回 false）→ host_link_init
+        → measurement_init → dds_board_init → board_control_init → host_link_init
 主循环：
         轮询 key 事件（短按单次采集 / 长按启动或中止扫频）
-        → measurement_poll()（Software V）
-        → host_link_poll()（PC 命令 C/S/A/?/V）
+        → measurement_poll()（Software V，SWEEP/RIN/ROUT）
+        → host_link_poll()（PC 命令 C/S/R/O/A/?/V）
         → 扫频进度/结果 UI 刷新
         → 板载红灯（PC2）500 ms 心跳
 ```
@@ -122,9 +129,8 @@ host/web
 
 - 采样缓冲区是单缓冲 + 忙标志，还是双缓冲乒乓（当前是单缓冲，取帧时才拆通道）。
 - UART 输出采用阻塞发送、中断发送还是 DMA 发送（当前是 USB CDC 分块发送）。
-- AD9959 的 SPI/CS/RESET/IO_UPDATE 引脚、参考时钟与通道映射；
-  确认前 `dds_board` 默认关闭，`measurement_start()` 返回 DDS 未就绪。
-- 输入/输出电阻测量的串联/负载电阻切换方式与控制脚。
+- AD9959 实际输出幅度、CH1/CH2 通道增益与 PhotoMOS 吸合电流的标定；
+  引脚已确认，接线见 [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 
 系统时钟不再是待定项：HSE 8 MHz + PLL → 170 MHz，以 `.ioc` 的 RCC 为准。
 

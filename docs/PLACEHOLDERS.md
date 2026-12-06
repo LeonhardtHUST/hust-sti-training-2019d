@@ -69,7 +69,7 @@
 | D7 | `ProjectManager.AskForMigrate` 被写回 `true` | 本仓 `.ioc` 当前为 `false`（无头生成需要），但 CubeMX 每次生成 / 保存都会写回 `true`（2026-12-05 L4 又写回一次，已还原） | 无头生成若卡在 `Begin LoadConfig()` 后不再输出，多半是模态迁移框在等人点；先把它改成 `false` 再跑，生成完再核对一次。见 [CubeMX 工具实测](TOOLING-cubemx.md) §3.4 |
 | D8 | G474 工程会有一条 `VP_RIF_VS_RIF1` 诊断 | 即使只保留 NVIC / RCC / SYS，`project generate` 也可能打印 `(OptionalMessage_ERROR) Pin<N> (VP_RIF_VS_RIF1) cannot be retrieved for this MCU`；`N` 随配置浮动，上游模板 2026-11-05 记 `Pin5`、2026-11-06 记 `Pin4`（属模板记录），本仓已配 ADC1 / TIM6 / DMA1 等，编号未必相同 | 与本工程引脚无关，属 CubeMX G4 数据库噪音；**编号不是判据**，只要没有 `Cannot map` 且 `MX_xxx_Init` 齐全即可，不要为它删外设去「修」 |
 | D9 | 重复生成**可能**把 `syscalls.c` / `sysmem.c` 写成叠加路径 | 出现时日志报 `FileNotFoundException: <工程目录>\D:\...\Core\Src\syscalls.c`，这两个文件不会更新；上游模板 2026-11-06 的一次无头重生成未复现（属模板记录，本仓未单独复测），不是每次必然出现 | 它们是标准 newlib 桩，改动很少；是否发生以日志为准，需要更新时从 FW_G4 模板工程里取，或先删除再生成 |
-| D10 | 重新生成后 `Core/Src/main.c` 漂移 | 本仓这份 `main.c` 含用户代码，不是空白生成物：既有业务模块仍在 `Core/Src`（见 [目录结构](LAYOUT.md)），`main.c` 的 USER CODE 块里也有采集 / 按键 / 心跳 / 扫频编排；2026-12-05 核对为 **531 行 / 28 个 `USER CODE BEGIN`**。上游模板记录的 120 行 / 19 个标记 / 209 行都是**模板仓库的实测值，不能当本仓判据或实证**（本仓外设更多，标记数自然不同） | `main.c` 的块外内容由 CubeMX 全权生成，**不要手工精简块外**；本仓不把既有 8 个业务模块搬去 `app/`，新代码才放 `app/`。验漂移用 `git diff`，或用 `grep -c "USER CODE BEGIN"` 比较生成前后，不要拿固定行数 / 固定标记数当标准；这类重生成 diff 单独成一次提交（[工程规约](../AGENTS.md) §1.3）；不要为缩小 diff 删注释 |
+| D10 | 重新生成后 `Core/Src/main.c` 漂移 | 本仓这份 `main.c` 含用户代码，不是空白生成物：既有业务模块仍在 `Core/Src`（见 [目录结构](LAYOUT.md)），`main.c` 的 USER CODE 块里也有采集 / 按键 / 心跳 / 扫频 / 电阻测量编排；2026-12-06 核对为 **709 行 / 28 个 `USER CODE BEGIN`**。上游模板记录的 120 行 / 19 个标记 / 209 行都是**模板仓库的实测值，不能当本仓判据或实证**（本仓外设更多，标记数自然不同） | `main.c` 的块外内容由 CubeMX 全权生成，**不要手工精简块外**；本仓不把既有 8 个业务模块搬去 `app/`，新代码才放 `app/`。验漂移用 `git diff`，或用 `grep -c "USER CODE BEGIN"` 比较生成前后，不要拿固定行数 / 固定标记数当标准；这类重生成 diff 单独成一次提交（[工程规约](../AGENTS.md) §1.3）；不要为缩小 diff 删注释 |
 | D11 | 重生成 `Core/` 的副作用（**上游模板实测，本仓未复测**） | ① `.ioc` 被回写约 46 行元数据（`AskForMigrate`、空 `ProjectManager.*` 键、`RCC.*Freq_Value` 推导值），无引脚 / IP / 时钟实质变化；② CubeMX 写 CRLF，`.gitattributes` 归一为 LF 后 `git status` 先报 6 个 `M`、`git diff` 却为空；③ 上游模板的 `.ioc` 只有 `PC2.GPIOParameters=GPIO_Label`，没有有效电平键，`MX_GPIO_Init` 因此把 PC2 初值生成 `GPIO_PIN_RESET`（灯亮），与它 `xpulse.h` 的 `XPULSE_LED_OFF=GPIO_PIN_SET` 相反。**③ 不适用于本仓**：本仓 `.ioc` 已写 `PC0/PC1/PC2.GPIOParameters=PinState` 和 `PinState=GPIO_PIN_SET`，当前 `MX_GPIO_Init()` 写的初值是 `GPIO_PIN_SET`（灯灭），与 `XPULSE_LED_OFF` 一致；不要照抄上游「没有有效电平键、PinState 无效、上电亮」的推断 | ① 用 `git checkout -- <当前 .ioc>` 还原元数据，不提交；② 行尾归一属正常表现，`git add` 一次即归零；③ 本仓以生成后的 `MX_GPIO_Init()` 实际内容核对，不要为「上电灭」再加补丁。三项都是上游记录，本仓若重生成需自己核对 |
 
 ### D10 / D11 的 L4 实测记录（来源：上游模板仓库，不是本仓实证）
@@ -91,16 +91,16 @@
 | L3 | `pio run -t clean && pio run` → SUCCESS；RAM 1584 B / FLASH 3776 B，PlatformIO size 44 B，93 个编译对象 |
 
 本仓当前配置与上游不同：170 MHz 时钟树、既有业务模块在 `Core/Src`、全量构建
-**RAM 18376 B / FLASH 52748 B**（见 [目录结构](LAYOUT.md) §6.1，2026-12-05 的 L3
+**RAM 18616 B / FLASH 55932 B**（见 [目录结构](LAYOUT.md) §6.1，2026-12-06 的 L3
 记录）。上游的 1584 B / 3776 B / 93 对象 / 19 标记都不能拿来当本仓的构建结果或判据。
 
-本仓已在 2026-12-05 做过自己的 L4 无头重生成：
+本仓已在 2026-12-06 做过自己的 L4 无头重生成：
 
 - `rc=0`，`Cannot map` 0 条；日志里的 `OptionalMessage_ERROR` 是 RIF 诊断与 ADC/DMA/RCC
   导入期参数噪音，生成的 `MX_ADC1_Init` / `MX_TIM6_Init` / `MX_SPI2_Init` /
   `MX_USB_Device_Init` 齐全，`pio run` SUCCESS。
-- `Core/Src/main.c` 为 531 行 / 28 个 `USER CODE BEGIN`，USER CODE 块内的软件四/软件五
-  胶水保留。
+- `Core/Src/main.c` 为 709 行 / 28 个 `USER CODE BEGIN`，USER CODE 块内的软件四/软件五
+  胶水、host_link 与 board_control 调用保留。
 - CubeMX 把 `.ioc` 的 `ProjectManager.AskForMigrate` 写回 `true`，已还原为 `false`；
   CRLF 归一由 `.gitattributes` 处理，未提交纯行尾 diff。
 - 其余生成文件与生成前逐字节一致（`git diff --numstat` 无内容行）。

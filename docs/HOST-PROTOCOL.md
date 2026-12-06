@@ -69,7 +69,9 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 | --- | --- |
 | `C` | 触发一次单次采集 |
 | `S` | 启动一次扫频 |
-| `A` | 中止当前采集或扫频 |
+| `R` | 测量输入电阻 |
+| `O` | 测量输出电阻 |
+| `A` | 中止当前采集、扫频或电阻测量 |
 | `?` | 查询当前状态 |
 | `V` | 查询固件版本 |
 
@@ -81,29 +83,52 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 ```text
 @OK C
 @OK S
+@OK R
+@OK O
 @OK A
 @ERR BUSY
 @ERR DDS
 @ERR SWEEP
+@ERR RIN
+@ERR ROUT
 @ERR ACQ
+@ERR SIGNAL
 @ERR CMD
-@STATUS state=IDLE,points=0,target=0,cutoff_hz=0
+@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0
 @VERSION 2019d/1
 ```
 
 - `@OK C`：单次采集已启动。
 - `@OK S`：扫频已启动。
-- `@ERR BUSY`：采集或扫频正在进行，或上一帧尚未取走。
+- `@OK R` / `@OK O`：输入/输出电阻测量已启动。
+- `@ERR BUSY`：采集、扫频或电阻测量正在进行，或上一帧尚未取走。
 - `@ERR DDS`：AD9959 未就绪（板级引脚未配置或初始化失败）。
-- `@ERR SWEEP` / `@ERR ACQ`：启动扫频 / 采集失败。
+- `@ERR SWEEP` / `@ERR RIN` / `@ERR ROUT` / `@ERR ACQ`：对应动作启动失败。
+- `@ERR SIGNAL`：测量过程中输入信号缺失或幅度非法。
 - `@ERR CMD`：未知命令。
-- `@STATUS`：状态、已完成点数、总点数、截止频率（Hz，未知为 0）。
+- `@STATUS`：状态、模式、已完成点数、总点数、截止频率、输入电阻、输出电阻；
+  未知数值一律 0。
+- 测量进入 `REPORT` / `ERROR` 时，设备主动发送一次 `@STATUS`，便于上位机不用轮询。
 - `@VERSION`：固件标识。
 
 所有控制行以 `@` 开头；波形和 CSV 行不会以 `@` 开头。设备只在主循环中发送应答，
 并等待 USB 上一帧发送完成，避免控制行插入波形数据块中间。
 
-## 5. 电压换算
+## 5. 输入/输出电阻
+
+三板测量链使用 FE_CTRL / BE_CTRL 两个 PhotoMOS 控制脚：
+
+- `R`：先旁路 10k、再串入 10k，用 CH1 两次 Vpp 计算
+  `Rin = 10k × Vload / (Vopen − Vload)`。
+- `O`：先断开 1k 负载、再接入 1k，用 CH2 两次 Vpp 计算
+  `Rout = 1k × (Vopen − Vload) / Vload`。
+- 结果在 `@STATUS` 的 `rin_ohm` / `rout_ohm` 字段返回，单位 Ω。
+- 默认 DUT 跳线 `H1–H4=2`、`HC1–HC3=2` 时，网表预期约
+  `Rin=2.06 kΩ`、`Rout=2.82 kΩ`，仅作实板对照。
+
+接线与极性见 [硬件接线](HARDWARE-WIRING.md)。
+
+## 6. 电压换算
 
 上位机默认换算：
 
@@ -115,7 +140,7 @@ V = code / 4096 × VREF × frontendScale
 - `frontendScale` 默认 1.0；若前端为 10:1 衰减，填 10.0。
 - 允许用户在 UI 中修改，用于和固件 `SA_ADC_VREF_V` / `SA_FRONTEND_INPUT_SCALE` 对齐。
 
-## 6. 解析容错
+## 7. 解析容错
 
 - 跨 USB packet 拼行；兼容 `\r\n`。
 - 忽略空行、调试文本和未知 `@` 行。

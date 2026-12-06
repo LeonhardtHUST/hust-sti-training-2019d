@@ -10,10 +10,10 @@
 
 - 软件四：TIM6 触发 ADC1 双通道规则组、DMA1 搬运 1600 个半字、按键去抖单次触发、
   积化和差算相位、2.0 寸 ST7789 显示 mV 与 deg、USB CDC 向 VOFA+ 输出整帧数据。
-- 软件五：AD9959 寄存器级驱动（总线抽象 + FTW/ASF/相位/通道选择）、非阻塞扫频状态机、
-  对数频点、增益与 -3 dB 截止频率、LCD 摘要和 USB CSV 输出已实现。AD9959 的具体
-  SPI / CS / RESET / IO_UPDATE 引脚与参考时钟尚未确认，板级绑定默认关闭，见
-  [硬件实测缺项](docs/HARDWARE-TESTS.md)。
+- 软件五：AD9959 寄存器级驱动（FTW/ASF/相位/通道选择）、PD0–PD4 位翻转绑定、
+  非阻塞扫频状态机、对数频点、增益与 -3 dB 截止频率、输入/输出电阻两步测量、
+  LCD 摘要和 USB CSV 输出已实现。FE/BE PhotoMOS 由 PD5/PD6 控制，接线见
+  [AD9959 与三板测量接线](docs/HARDWARE-WIRING.md)；实际幅度与通道增益仍需上板标定。
 
 软件四的 VREF/前端系数标定、波形与精度验收，以及软件五的 AD9959 实机联调仍属于
 L5 硬件测试范围，未在本次代码工作中冒充完成。
@@ -22,6 +22,7 @@ L5 硬件测试范围，未在本次代码工作中冒充完成。
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
 - [架构说明](docs/architecture.md)
 - [上位机 USB CDC 协议](docs/HOST-PROTOCOL.md)
+- [AD9959 与三板测量接线](docs/HARDWARE-WIRING.md)
 - [硬件实测缺项](docs/HARDWARE-TESTS.md)
 
 ## 目标平台
@@ -53,8 +54,9 @@ pio run -t upload
 
 ## 上位机
 
-浏览器上位机通过 Web Serial 直接打开板载 USB CDC，支持波形、扫频 Bode、CSV 导出和
-`C/S/A/?/V` 控制命令。Node 只负责本地静态服务器，不接触串口。
+浏览器上位机通过 Web Serial 直接打开板载 USB CDC，支持波形、扫频 Bode、
+输入/输出电阻、CSV 导出和 `C/S/R/O/A/?/V` 控制命令。Node 只负责本地静态服务器，
+不接触串口。
 
 ```bash
 pnpm --dir host install

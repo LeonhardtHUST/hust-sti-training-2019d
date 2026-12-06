@@ -1,15 +1,16 @@
 # 软件五 —— 基于 AD9959 的简易电路特性测试
 
-> 状态：**代码路径已实现，AD9959 板级绑定与实机验收待硬件确认**（2026-12-05）。
+> 状态：**代码路径已实现，AD9959 板级绑定已启用，实机验收待硬件**（2026-12-06）。
 > `dds` 已实现寄存器级编码（总线抽象、FR1/PLL、CSR 通道、FTW、CPOW、ACR/ASF、
-> IO_UPDATE）；`measurement` 已实现非阻塞扫频状态机、对数频点、增益与 -3 dB 截止
-> 频率；`ui` 有扫频进度/摘要页，`uart_stream` 有 CSV 输出。
+> IO_UPDATE）；`dds_board` 已按 PD0–PD4 位翻转启用，25 MHz 参考 / PLL ×20 /
+> 500 MSPS；`measurement` 已实现非阻塞扫频、对数频点、增益与 -3 dB 截止频率，
+> 以及输入/输出电阻两步测量；`board_control` 控制 PD5/PD6 的 FE/BE PhotoMOS。
+> PC 端浏览器上位机通过 Web Serial 接收波形/扫频 CSV、绘制 Bode、显示电阻并发送
+> `C/S/R/O/A/?/V` 控制命令；协议见 [上位机 USB CDC 协议](HOST-PROTOCOL.md)，
+> 接线见 [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 >
-> 仍未完成的是**具体硬件参数**：AD9959 的 SPI / CS / RESET / IO_UPDATE 引脚、
-> 参考时钟、通道到被测电路的映射。默认构建不定义 `XPULSE_DDS_ENABLED`，
-> `dds_board_init()` 返回未就绪，不会猜引脚。PC 端浏览器上位机已能通过 Web Serial
-> 接收扫频 CSV、绘制 Bode 曲线并发送 `C/S/A/?/V` 控制命令；协议见
-> [上位机 USB CDC 协议](HOST-PROTOCOL.md)。完整硬件缺项见
+> 仍未完成的是**实板标定与验收**：DDS 实际幅度、CH1/CH2 通道增益、PhotoMOS
+> 吸合电流、DUT 跳线和 2019D 整机指标。完整硬件缺项见
 > [硬件实测缺项](HARDWARE-TESTS.md)。
 
 ## 1. 对软件四的依赖
@@ -54,9 +55,11 @@
 - `dds_set_phase()`：14 位 POW，写 CPOW0。
 - `dds_set_channel_mask()` / `dds_is_ready()` / `dds_sysclk_hz()`。
 
-板级绑定在 `app/src/dds_board.c`。待定项：SPI 实例与引脚、`CS` / `SCLK` /
-`SDIO0..3` / `IO_UPDATE` / `RESET` 的 GPIO 分配、参考时钟来源（板载晶振 or 外部）、
-通道到"被测电路输入端"的对应关系 —— 全部 `TBD`。这些未确认前默认不编译 HAL 分支。
+板级绑定在 `app/src/dds_board.c`，已按确认接线启用：PD0 = SDIO0、PD1 = SCLK、
+PD2 = CS、PD3 = I/O_UPDATE、PD4 = RESET；模块板载 25 MHz 晶振，PLL ×20 →
+500 MSPS；CH0 SMA 接三板前端 RF1。P0–P3、PDC、SDIO1–3 在模块 P2 上接 GND。
+PD5/PD6 由 `board_control` 控制 FE/BE PhotoMOS。详细接线见
+[AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 
 ## 4. 测量状态机概念
 
@@ -82,8 +85,22 @@ IDLE ──(按键/命令)──► SET_FREQ ──► SETTLE ──► ACQUIRE 
 - 任意状态可被 `measurement_abort()` 打断回到 `IDLE`；错误统一进 `ERROR` 并保留已完成
   的数据点。
 
+`RIN` / `ROUT` 复用同一状态机，但只做两次采集：
+
+```text
+RIN: FE 旁路 + BE 空载 -> 测 Vin_open
+     FE 串 10k + BE 空载 -> 测 Vin_loaded -> 算 Rin -> REPORT
+ROUT: FE 旁路 + BE 空载 -> 测 Vout_open
+      FE 旁路 + BE 1k  -> 测 Vout_loaded -> 算 Rout -> REPORT
+```
+
+- 扫频点按 `MEASUREMENT_CH1_ADC_GAIN` / `MEASUREMENT_CH2_ADC_GAIN` 换算回 DUT 端电压。
+- 电阻测量用原始 ADC Vpp 比值，通道增益抵消。
+- 默认 DUT 跳线 `H1–H4=2`、`HC1–HC3=2` 时，网表预期 `Rin≈2.06 kΩ`、`Rout≈2.82 kΩ`。
+
 状态机全部在主循环里跑，中断里只置标志位，避免在 ISR 中调用 DDS / UART。
-单次采集与扫频共用 KEY1：短按单次采集，长按 1 s 启动/中止扫频。
+单次采集、扫频和电阻测量共用 KEY1：短按单次采集，长按 1 s 启动/中止扫频；
+上位机可用 `R` / `O` 启动电阻测量。
 
 ## 5. 对数扫频概念
 
@@ -131,7 +148,7 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
 
 `dds`：
 
-- [ ] 确认 AD9959 供电、参考时钟、SPI 引脚（`TBD`，硬件确认前默认不启用板级绑定）
+- [x] 确认 AD9959 供电、参考时钟与 PD0–PD4 位翻转引脚（P3 排针，已启用）
 - [x] 实现寄存器写时序（含 `IO_UPDATE` 脉冲）
 - [x] 实现 FTW 换算：`FTW = round(f_out × 2^32 / f_sysclk)`
 - [x] 实现通道使能与幅度标度（ASF）
@@ -143,16 +160,18 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
 - [x] 对数频点生成
 - [x] 状态机迁移与超时保护（单频点采集超时 → `ERROR`）
 - [x] 与 `key` 的事件对接（短按单次采集 / 长按启动或中止扫频）
+- [x] RIN/ROUT 两步采集状态机（旁路/串联、空载/带载）
+- [x] CH1/CH2 通道增益校准宏（网表默认 42.67 / 0.25，可 `-D` 覆盖）
 
 集成与呈现：
 
 - [ ] 被测电路输入/输出到 ADC 通道的映射与前端调理（`TBD`，硬件）
 - [ ] 增益标定（含前端衰减系数，硬件）
 - [x] LCD 显示扫频进度与结果，CSV 经 USB CDC 上传
-- [x] PC 浏览器上位机：Web Serial 接收波形/扫频，绘制 Bode，导出 CSV，发送 `C/S/A/?/V`
+- [x] PC 浏览器上位机：Web Serial 接收波形/扫频，绘制 Bode，导出 CSV，发送 `C/S/R/O/A/?/V`
 - [x] 截止频率等派生量计算
-- [x] 输入/输出电阻纯计算公式（`sweep_math.c`）
-- [ ] 输入/输出电阻的串联/负载电阻切换电路与控制脚（`TBD`，硬件）
+- [x] 输入/输出电阻计算与 `@STATUS` 上报
+- [x] 输入/输出电阻的串联/负载电阻切换控制脚（PD5/PD6，board_control）
 
 ## 8. 三类工作的分界
 
@@ -165,8 +184,9 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
 - 幅频特性采用对数频率轴扫频获得。
 - 结果在 LCD 上显示（或按题目要求的方式呈现）。
 
-当前代码已覆盖：DDS 激励写入、按键触发、双通道采集、对数扫频、增益/截止频率、
-LCD 进度与摘要、CSV 上传。输入/输出电阻目前只有计算公式，切换电路与标定待硬件。
+当前代码已覆盖：DDS 激励写入、按键/上位机触发、双通道采集、对数扫频、增益/截止频率、
+输入/输出电阻两步测量、LCD 进度与摘要、CSV 上传。实际 DDS 幅度、通道增益和
+PhotoMOS 吸合电流仍需上板标定。
 
 ### 8.2 课程 / 参考设计思路（非强制，可替换）
 

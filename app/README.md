@@ -5,8 +5,9 @@
 - **LCD 驱动**：`src/lcd_core.c`、`src/lcd_font.c`、`src/lcd_port.c`，
   头文件在 `inc/lcd_st7789.h` / `lcd_font.h` / `lcd_port.h`。
 - **软件五新增业务**：`src/sweep_math.c`（对数频点、增益、截止频率、电阻公式）、
-  `src/dds_board.c`（AD9959 的 HAL 板级绑定，默认关闭），头文件在 `inc/sweep_math.h` /
-  `dds_board.h` / `dds_board_config.h`。
+  `src/dds_board.c`（AD9959 的 PD0–PD4 位翻转绑定，已启用）、
+  `src/board_control.c`（FE/BE PhotoMOS，PD5/PD6），头文件在 `inc/sweep_math.h` /
+  `dds_board.h` / `dds_board_config.h` / `board_control.h`。
 
 - `src/`：放新写的业务 `.c`。`platformio.ini` 的 `+<app/src/*>` 会递归收进子目录，
   新增文件不需要改构建配置；这些文件**无条件参与编译**，并继承
