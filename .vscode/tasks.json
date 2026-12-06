@@ -29,6 +29,12 @@
       "type": "PlatformIO",
       "task": "Upload",
       "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "PlatformIO: Upload (Windows ST-Link from WSL)",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/flash-windows.sh",
+      "problemMatcher": []
     }
   ]
 }

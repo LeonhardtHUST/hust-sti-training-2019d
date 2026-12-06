@@ -50,9 +50,32 @@ pio run
 
 ## 烧录
 
+Windows 原生终端 / PowerShell：
+
 ```bash
 pio run -t upload
 ```
+
+WSL2 里直接跑会报 `Error: open failed`：WSL2 不直通 USB，PlatformIO 的
+OpenOCD 看不到 ST-Link。二选一：
+
+- Windows 侧安装 [usbipd-win](https://github.com/dorssel/usbipd-win)，把
+  ST-Link `attach --wsl` 进 WSL，再执行 `pio run -t upload`。
+- 或者留在 WSL 里构建，用仓库脚本调用 Windows 原生 OpenOCD（不需要 usbipd）：
+
+  ```bash
+  pio run
+  ./scripts/flash-windows.sh
+  ```
+
+  `scripts/flash-windows.sh` 通过 WSL interop 执行 Windows 侧
+  `%USERPROFILE%\.platformio\packages\tool-openocd\bin\openocd.exe`，
+  构建产物仍在 WSL，USB 访问由 Windows 完成。
+
+> VS Code 的 **Remote - WSL** 只是把 UI 放在 Windows，扩展和终端仍在 WSL；
+> PlatformIO 的 upload 还是 Linux 进程，**不能**直接使用 Windows 原生 USB。
+> 要使用 Windows 原生 ST-Link，必须让烧录进程跑在 Windows（上面的脚本、
+> Windows 侧 PlatformIO，或 STM32CubeProgrammer）。
 
 ## 上位机
 
@@ -389,6 +412,10 @@ pio run -t compiledb
 
 - **`pio` 命令不存在**：安装 PlatformIO IDE 扩展后重启 VS Code，或 `pip install platformio`。
   用 `pio --version` 核对；Windows 集成终端的 PATH 可能先匹配到旧的 pio shim。
+- **WSL2 里 `pio run -t upload` 报 `Error: open failed`**：WSL2 没有 USB 直通，
+  OpenOCD 看不到 ST-Link。用 `usbipd-win` 把 ST-Link attach 进 WSL，或改用
+  `./scripts/flash-windows.sh`（WSL 构建，Windows 原生 OpenOCD 烧录）。
+  Remote - WSL 不会把 USB 交给 Windows 侧，PlatformIO 仍运行在 Linux 里。
 - **找不到下载器 / 探针连不上**：默认走 ST-Link（`upload_protocol = stlink`、
   `debug_tool = stlink`），底层是 PlatformIO 自带的 OpenOCD + `interface/stlink.cfg`。
   换 CMSIS-DAP 时两项一起改成 `cmsis-dap`；仓库刻意不入库 `launch.json`
