@@ -64,6 +64,20 @@ void Error_Handler(void);
 #define LED_G_GPIO_Port GPIOC
 #define LED_R_Pin GPIO_PIN_2
 #define LED_R_GPIO_Port GPIOC
+#define AD9959_SDIO0_Pin GPIO_PIN_0
+#define AD9959_SDIO0_GPIO_Port GPIOD
+#define AD9959_SCLK_Pin GPIO_PIN_1
+#define AD9959_SCLK_GPIO_Port GPIOD
+#define AD9959_CS_Pin GPIO_PIN_2
+#define AD9959_CS_GPIO_Port GPIOD
+#define AD9959_UPDATE_Pin GPIO_PIN_3
+#define AD9959_UPDATE_GPIO_Port GPIOD
+#define AD9959_RESET_Pin GPIO_PIN_4
+#define AD9959_RESET_GPIO_Port GPIOD
+#define FE_CTRL_Pin GPIO_PIN_5
+#define FE_CTRL_GPIO_Port GPIOD
+#define BE_CTRL_Pin GPIO_PIN_6
+#define BE_CTRL_GPIO_Port GPIOD
 #define KEY1_Pin GPIO_PIN_8
 #define KEY1_GPIO_Port GPIOB
 

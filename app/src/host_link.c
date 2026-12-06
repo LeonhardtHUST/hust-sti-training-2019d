@@ -100,6 +100,10 @@ static host_link_command_t host_link_parse_line(void)
         return CAPTURE;
     case 'S':
         return SWEEP;
+    case 'R':
+        return RIN;
+    case 'O':
+        return ROUT;
     case 'A':
         return ABORT;
     case '?':
@@ -206,19 +210,25 @@ void host_link_send_error(const char *code)
     host_link_send_line(line, sizeof(line), snprintf(line, sizeof(line), "@ERR %s", code));
 }
 
-void host_link_send_status(const char *state, uint32_t points, uint32_t target,
-                           uint32_t cutoff_hz)
+void host_link_send_status(const char *state, const char *mode, uint32_t points,
+                           uint32_t target, uint32_t cutoff_hz, uint32_t rin_ohm,
+                           uint32_t rout_ohm)
 {
     if (state == NULL) {
         state = "UNKNOWN";
     }
+    if (mode == NULL) {
+        mode = "UNKNOWN";
+    }
 
-    char line[96];
+    char line[160];
     host_link_send_line(line, sizeof(line),
                         snprintf(line, sizeof(line),
-                                 "@STATUS state=%s,points=%lu,target=%lu,cutoff_hz=%lu", state,
-                                 (unsigned long)points, (unsigned long)target,
-                                 (unsigned long)cutoff_hz));
+                                 "@STATUS state=%s,mode=%s,points=%lu,target=%lu,"
+                                 "cutoff_hz=%lu,rin_ohm=%lu,rout_ohm=%lu",
+                                 state, mode, (unsigned long)points,
+                                 (unsigned long)target, (unsigned long)cutoff_hz,
+                                 (unsigned long)rin_ohm, (unsigned long)rout_ohm));
 }
 
 void host_link_send_version(const char *version)

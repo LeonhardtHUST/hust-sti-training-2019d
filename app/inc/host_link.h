@@ -4,8 +4,9 @@
  *
  * @note    协议为文本行（'\\n' 结尾，兼容 "\\r\\n"）：
  *
- *             主机 -> 设备：C 单次采集 / S 启动扫频 / A 中止 / ? 状态 / V 版本
- *             设备 -> 主机：@OK C|S|A、@ERR <CODE>、@STATUS ...、@VERSION ...
+ *             主机 -> 设备：C 单次采集 / S 启动扫频 / R 输入电阻 / O 输出电阻 /
+ *                          A 中止 / ? 状态 / V 版本
+ *             设备 -> 主机：@OK C|S|R|O|A、@ERR <CODE>、@STATUS ...、@VERSION ...
  *
  *          所有控制应答都以 '@' 开头，不会与 uart_stream 的 "ch1,ch2" 波形行
  *          或扫频 CSV 混淆。接收在 USB 中断里只做环形缓冲拷贝；解析与应答
@@ -27,7 +28,9 @@ typedef enum {
     NONE = 0, /*!< 没有完整命令行（含空行） */
     CAPTURE,  /*!< 'C' 单次采集 */
     SWEEP,    /*!< 'S' 启动扫频 */
-    ABORT,    /*!< 'A' 中止采集 / 扫频 */
+    RIN,      /*!< 'R' 测量输入电阻 */
+    ROUT,     /*!< 'O' 测量输出电阻 */
+    ABORT,    /*!< 'A' 中止采集 / 扫频 / 电阻测量 */
     STATUS,   /*!< '?' 查询状态 */
     VERSION,  /*!< 'V' 查询版本 */
     UNKNOWN   /*!< 无法识别的命令或超长行 */
@@ -64,11 +67,13 @@ void host_link_send_ok(const char *command);
 void host_link_send_error(const char *code);
 
 /**
- * @brief 发送 "@STATUS state=<state>,points=<points>,target=<target>,cutoff_hz=<hz>\\n"。
+ * @brief 发送 "@STATUS state=<state>,mode=<mode>,points=<points>,target=<target>,
+ *        cutoff_hz=<hz>,rin_ohm=<rin>,rout_ohm=<rout>\\n"。
  * @note  只能在主循环调用；数值全部按无符号十进制输出，不用 %f。
  */
-void host_link_send_status(const char *state, uint32_t points, uint32_t target,
-                           uint32_t cutoff_hz);
+void host_link_send_status(const char *state, const char *mode, uint32_t points,
+                           uint32_t target, uint32_t cutoff_hz, uint32_t rin_ohm,
+                           uint32_t rout_ohm);
 
 /** @brief 发送 "@VERSION <version>\\n"；只能在主循环调用。 */
 void host_link_send_version(const char *version);

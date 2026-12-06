@@ -1,10 +1,13 @@
 /**
  * @file    dds_board.c
- * @brief   AD9959 的 HAL 板级绑定：SPI、CS、RESET、IO_UPDATE。
+ * @brief   AD9959 的板级绑定：GPIO 位翻转串行口、CS、RESET、IO_UPDATE。
  *
  * 默认构建不定义 XPULSE_DDS_ENABLED，此时只提供返回 false 的桩，
  * 避免在引脚未确认时猜接线。填写 app/inc/dds_board_config.h 并启用
  * XPULSE_DDS_ENABLED 后，才编译下面的 HAL 实现。
+ *
+ * 串行口不使用 SPI 外设：PD0 = SDIO0、PD1 = SCLK，软件按 MSB first
+ * 逐位翻转，CS 由 PD2 控制。AD9959 的 SCLK 空闲为低、上升沿采样。
  */
 
 #include <stddef.h>
@@ -17,8 +20,17 @@
 
 #ifdef XPULSE_DDS_ENABLED
 
-#ifndef DDS_BOARD_SPI
-#error "DDS_BOARD_SPI is not configured in app/inc/dds_board_config.h"
+#ifndef DDS_BOARD_SDIO0_GPIO_Port
+#error "DDS_BOARD_SDIO0_GPIO_Port is not configured in app/inc/dds_board_config.h"
+#endif
+#ifndef DDS_BOARD_SDIO0_Pin
+#error "DDS_BOARD_SDIO0_Pin is not configured in app/inc/dds_board_config.h"
+#endif
+#ifndef DDS_BOARD_SCLK_GPIO_Port
+#error "DDS_BOARD_SCLK_GPIO_Port is not configured in app/inc/dds_board_config.h"
+#endif
+#ifndef DDS_BOARD_SCLK_Pin
+#error "DDS_BOARD_SCLK_Pin is not configured in app/inc/dds_board_config.h"
 #endif
 #ifndef DDS_BOARD_CS_GPIO_Port
 #error "DDS_BOARD_CS_GPIO_Port is not configured in app/inc/dds_board_config.h"
@@ -45,15 +57,13 @@
 #error "DDS_BOARD_SYSCLK_HZ is not configured in app/inc/dds_board_config.h"
 #endif
 
-extern SPI_HandleTypeDef DDS_BOARD_SPI;
-
-#define DDS_BOARD_CS_ACTIVE          GPIO_PIN_RESET
-#define DDS_BOARD_CS_INACTIVE        GPIO_PIN_SET
-#define DDS_BOARD_RESET_ACTIVE       GPIO_PIN_SET
-#define DDS_BOARD_RESET_INACTIVE     GPIO_PIN_RESET
-#define DDS_BOARD_IO_UPDATE_ACTIVE   GPIO_PIN_SET
-#define DDS_BOARD_IO_UPDATE_INACTIVE GPIO_PIN_RESET
-#define DDS_BOARD_SPI_TIMEOUT_MS     10u
+#define DDS_BOARD_CS_ACTIVE          XPULSE_DDS_CS_ACTIVE
+#define DDS_BOARD_CS_INACTIVE        XPULSE_DDS_CS_INACTIVE
+#define DDS_BOARD_RESET_ACTIVE       XPULSE_DDS_RESET_ACTIVE
+#define DDS_BOARD_RESET_INACTIVE     XPULSE_DDS_RESET_INACTIVE
+#define DDS_BOARD_IO_UPDATE_ACTIVE   XPULSE_DDS_UPDATE_ACTIVE
+#define DDS_BOARD_IO_UPDATE_INACTIVE XPULSE_DDS_UPDATE_INACTIVE
+#define DDS_BOARD_BIT_DELAY_LOOPS    8u
 #define DDS_BOARD_IO_UPDATE_LOOPS    64u
 
 #ifndef DDS_BOARD_CHANNEL_MASK
@@ -62,6 +72,25 @@ extern SPI_HandleTypeDef DDS_BOARD_SPI;
 
 static bool s_ready;
 
+/* 8 次空转在 170 MHz 下为亚微秒量级，只用于保证 SCLK 建立 / 保持时间，
+ * 不追求吞吐；AD9959 串行口本身允许到 25 MHz。 */
+static void dds_board_bit_delay(void)
+{
+    for (volatile uint32_t i = 0u; i < DDS_BOARD_BIT_DELAY_LOOPS; i++) {
+        __NOP();
+    }
+}
+
+static void dds_board_write_bit(uint8_t bit)
+{
+    HAL_GPIO_WritePin(DDS_BOARD_SCLK_GPIO_Port, DDS_BOARD_SCLK_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(DDS_BOARD_SDIO0_GPIO_Port, DDS_BOARD_SDIO0_Pin,
+                      (bit != 0u) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    dds_board_bit_delay();
+    HAL_GPIO_WritePin(DDS_BOARD_SCLK_GPIO_Port, DDS_BOARD_SCLK_Pin, GPIO_PIN_SET);
+    dds_board_bit_delay();
+}
+
 static bool dds_board_write(const uint8_t *data, uint32_t len)
 {
     if ((data == NULL) || (len == 0u)) {
@@ -69,11 +98,21 @@ static bool dds_board_write(const uint8_t *data, uint32_t len)
     }
 
     HAL_GPIO_WritePin(DDS_BOARD_CS_GPIO_Port, DDS_BOARD_CS_Pin, DDS_BOARD_CS_ACTIVE);
-    const HAL_StatusTypeDef status = HAL_SPI_Transmit(
-        &DDS_BOARD_SPI, (uint8_t *)data, (uint16_t)len, DDS_BOARD_SPI_TIMEOUT_MS);
+    dds_board_bit_delay();
+
+    for (uint32_t i = 0u; i < len; i++) {
+        const uint8_t byte = data[i];
+
+        for (uint8_t bit = 0u; bit < 8u; bit++) {
+            dds_board_write_bit((uint8_t)((byte & (uint8_t)(0x80u >> bit)) != 0u));
+        }
+    }
+
+    HAL_GPIO_WritePin(DDS_BOARD_SCLK_GPIO_Port, DDS_BOARD_SCLK_Pin, GPIO_PIN_RESET);
+    dds_board_bit_delay();
     HAL_GPIO_WritePin(DDS_BOARD_CS_GPIO_Port, DDS_BOARD_CS_Pin, DDS_BOARD_CS_INACTIVE);
 
-    return status == HAL_OK;
+    return true;
 }
 
 static void dds_board_reset(bool asserted)

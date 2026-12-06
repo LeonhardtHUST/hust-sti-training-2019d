@@ -1,10 +1,10 @@
 /**
  * @file    measurement.c
- * @brief   软件五扫频状态机：设频 -> 稳定 -> 采集 -> 分析 -> 存点 -> 报告。
+ * @brief   软件五测量状态机：设频 -> 稳定 -> 采集 -> 分析 -> 存点 / 算电阻 -> 报告。
  *
  * 全部在主循环内非阻塞推进。每个状态都有截止时间，单频点采集超时会进入
- * ERROR 并保留已完成的数据点。DDS 寄存器细节在 dds.c，采集在 acquisition.c，
- * 幅度/相位算法在 signal_analysis.c。
+ * ERROR 并保留已完成的结果。DDS 寄存器细节在 dds.c，采集在 acquisition.c，
+ * 幅度/相位算法在 signal_analysis.c，三板切换在 board_control.c。
  */
 
 #include <math.h>
@@ -13,22 +13,31 @@
 #include "main.h"
 
 #include "acquisition.h"
+#include "board_control.h"
 #include "dds.h"
 #include "measurement.h"
 #include "signal_analysis.h"
 #include "sweep_math.h"
 
 static measurement_state_t s_state;
+static measurement_mode_t s_mode;
 static measurement_error_t s_error;
 static measurement_point_t s_points[MEASUREMENT_MAX_POINTS];
 static sweep_gain_point_t  s_gain_points[MEASUREMENT_MAX_POINTS];
 static uint32_t s_count;
 static uint32_t s_target_count;
 static uint32_t s_index;
+static uint32_t s_step;
 static uint32_t s_current_freq_hz;
 static uint32_t s_state_deadline_ms;
 static float    s_mid_gain_db;
 static float    s_cutoff_hz;
+static float    s_vin_open;
+static float    s_vin_loaded;
+static float    s_vout_open;
+static float    s_vout_loaded;
+static float    s_rin;
+static float    s_rout;
 
 static bool deadline_expired(uint32_t now_ms)
 {
@@ -41,16 +50,27 @@ static void enter_state(measurement_state_t state, uint32_t timeout_ms)
     s_state_deadline_ms = HAL_GetTick() + timeout_ms;
 }
 
+/* 电阻测量的两次幅度都必须为正且开路值大于带载值，否则比值没有物理意义。 */
+static bool resistance_pair_valid(float open_vpp, float loaded_vpp)
+{
+    return isfinite(open_vpp) && isfinite(loaded_vpp) &&
+           (open_vpp > 0.0f) && (loaded_vpp > 0.0f) &&
+           (open_vpp > loaded_vpp);
+}
+
 static void fail(measurement_error_t error)
 {
     s_error = error;
     s_state = MEASUREMENT_ERROR;
 
-    /* 出错时尽量让 DDS 停止输出、采集回到空闲；失败不再级联成新错误。 */
+    /* 出错时尽量让 DDS 停止输出、采集回到空闲、三板回到默认直通； */
+    /* 失败不再级联成新错误，已完成的结果保留。 */
     if (dds_is_ready()) {
         (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
     }
     acq_reset();
+    board_control_set_fe_series(false);
+    board_control_set_be_load(false);
 }
 
 static void finish_sweep(void)
@@ -81,17 +101,30 @@ static void finish_sweep(void)
 void measurement_init(void)
 {
     s_state = MEASUREMENT_IDLE;
+    s_mode = MEASUREMENT_MODE_SWEEP;
     s_error = MEASUREMENT_ERROR_NONE;
     s_count = 0u;
     s_target_count = 0u;
     s_index = 0u;
+    s_step = 0u;
     s_current_freq_hz = 0u;
     s_state_deadline_ms = 0u;
     s_mid_gain_db = SWEEP_INVALID_RESULT;
     s_cutoff_hz = 0.0f;
+    s_vin_open = 0.0f;
+    s_vin_loaded = 0.0f;
+    s_vout_open = 0.0f;
+    s_vout_loaded = 0.0f;
+    s_rin = 0.0f;
+    s_rout = 0.0f;
 }
 
 bool measurement_start(void)
+{
+    return measurement_start_mode(MEASUREMENT_MODE_SWEEP);
+}
+
+bool measurement_start_mode(measurement_mode_t mode)
 {
     if (measurement_is_active()) {
         return false;
@@ -101,24 +134,61 @@ bool measurement_start(void)
         return false;
     }
 
-    const uint32_t target = sweep_point_count(MEASUREMENT_F_MIN_HZ,
-                                              MEASUREMENT_F_MAX_HZ,
-                                              MEASUREMENT_POINTS_PER_DECADE);
-    if ((target < 2u) || (target > MEASUREMENT_MAX_POINTS)) {
+    uint32_t target = 0u;
+    if (mode == MEASUREMENT_MODE_SWEEP) {
+        target = sweep_point_count(MEASUREMENT_F_MIN_HZ, MEASUREMENT_F_MAX_HZ,
+                                   MEASUREMENT_POINTS_PER_DECADE);
+        if ((target < 2u) || (target > MEASUREMENT_MAX_POINTS)) {
+            fail(MEASUREMENT_ERROR_RANGE);
+            return false;
+        }
+    } else if (mode == MEASUREMENT_MODE_RIN) {
+        if (!(MEASUREMENT_RIN_SERIES_OHM > 0.0f) ||
+            (MEASUREMENT_RESISTANCE_FREQ_HZ == 0u)) {
+            fail(MEASUREMENT_ERROR_RANGE);
+            return false;
+        }
+    } else if (mode == MEASUREMENT_MODE_ROUT) {
+        if (!(MEASUREMENT_ROUT_LOAD_OHM > 0.0f) ||
+            (MEASUREMENT_RESISTANCE_FREQ_HZ == 0u)) {
+            fail(MEASUREMENT_ERROR_RANGE);
+            return false;
+        }
+    } else {
         fail(MEASUREMENT_ERROR_RANGE);
         return false;
     }
 
-    /* 清掉可能尚未取走的单次采集帧，保证扫频从干净状态开始。 */
+    /* 清掉可能尚未取走的单次采集帧，保证测量从干净状态开始。 */
     acq_reset();
 
     s_error = MEASUREMENT_ERROR_NONE;
+    s_mode = mode;
     s_count = 0u;
     s_index = 0u;
-    s_target_count = target;
+    s_step = 0u;
     s_current_freq_hz = 0u;
     s_mid_gain_db = SWEEP_INVALID_RESULT;
     s_cutoff_hz = 0.0f;
+    s_vin_open = 0.0f;
+    s_vin_loaded = 0.0f;
+    s_vout_open = 0.0f;
+    s_vout_loaded = 0.0f;
+
+    if (mode == MEASUREMENT_MODE_SWEEP) {
+        s_target_count = target;
+    } else {
+        s_target_count = 0u;
+        /* 只清本次要测的那一项，另一项的历史结果仍可通过 @STATUS 保留。 */
+        if (mode == MEASUREMENT_MODE_RIN) {
+            s_rin = 0.0f;
+        } else {
+            s_rout = 0.0f;
+        }
+        /* 电阻测量的第一次采集永远是“旁路 / 空载”，先明确切到默认态。 */
+        board_control_set_fe_series(false);
+        board_control_set_be_load(false);
+    }
 
     if (!dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, MEASUREMENT_DDS_ASF)) {
         fail(MEASUREMENT_ERROR_DDS);
@@ -135,12 +205,20 @@ void measurement_abort(void)
         (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
     }
     acq_reset();
+    board_control_set_fe_series(false);
+    board_control_set_be_load(false);
     s_state = MEASUREMENT_IDLE;
 }
 
 void measurement_ack(void)
 {
     if ((s_state == MEASUREMENT_REPORT) || (s_state == MEASUREMENT_ERROR)) {
+        if (dds_is_ready()) {
+            (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
+        }
+        acq_reset();
+        board_control_set_fe_series(false);
+        board_control_set_be_load(false);
         s_state = MEASUREMENT_IDLE;
     }
 }
@@ -151,9 +229,13 @@ void measurement_poll(void)
 
     switch (s_state) {
     case MEASUREMENT_SET_FREQ:
-        s_current_freq_hz = sweep_frequency_at(MEASUREMENT_F_MIN_HZ,
-                                               MEASUREMENT_F_MAX_HZ,
-                                               s_target_count, s_index);
+        if (s_mode == MEASUREMENT_MODE_SWEEP) {
+            s_current_freq_hz = sweep_frequency_at(MEASUREMENT_F_MIN_HZ,
+                                                   MEASUREMENT_F_MAX_HZ,
+                                                   s_target_count, s_index);
+        } else {
+            s_current_freq_hz = MEASUREMENT_RESISTANCE_FREQ_HZ;
+        }
         if (s_current_freq_hz == 0u) {
             fail(MEASUREMENT_ERROR_RANGE);
             break;
@@ -194,33 +276,86 @@ void measurement_poll(void)
 
             sa_result_t result;
             sa_channels_analyse(&frame, &result);
-            const float input_vpp = result.channel[0].vpp;
-            const float output_vpp = result.channel[1].vpp;
-            if (!isfinite(input_vpp) || (input_vpp <= 0.0f) ||
-                !isfinite(output_vpp) || (output_vpp < 0.0f)) {
-                fail(MEASUREMENT_ERROR_SIGNAL);
-                break;
-            }
+            const float ch1_raw = result.channel[0].vpp;
+            const float ch2_raw = result.channel[1].vpp;
 
-            const float gain_db = sweep_gain_db(input_vpp, output_vpp);
-            if (!isfinite(gain_db) || (gain_db == SWEEP_INVALID_RESULT)) {
-                fail(MEASUREMENT_ERROR_SIGNAL);
-                break;
-            }
+            if (s_mode == MEASUREMENT_MODE_SWEEP) {
+                /* 扫频点上报 DUT 端电压：ADC 读数除以各自通道增益。 */
+                const float input_vpp = ch1_raw / MEASUREMENT_CH1_ADC_GAIN;
+                const float output_vpp = ch2_raw / MEASUREMENT_CH2_ADC_GAIN;
+                if (!isfinite(input_vpp) || (input_vpp <= 0.0f) ||
+                    !isfinite(output_vpp) || (output_vpp < 0.0f)) {
+                    fail(MEASUREMENT_ERROR_SIGNAL);
+                    break;
+                }
 
-            measurement_point_t *point = &s_points[s_count];
-            point->freq_hz = s_current_freq_hz;
-            point->input_vpp = input_vpp;
-            point->output_vpp = output_vpp;
-            point->gain_db = gain_db;
-            point->phase_deg = result.phase_deg;
-            s_count++;
-            s_index++;
+                const float gain_db = sweep_gain_db(input_vpp, output_vpp);
+                if (!isfinite(gain_db) || (gain_db == SWEEP_INVALID_RESULT)) {
+                    fail(MEASUREMENT_ERROR_SIGNAL);
+                    break;
+                }
 
-            if (s_index >= s_target_count) {
-                finish_sweep();
+                measurement_point_t *point = &s_points[s_count];
+                point->freq_hz = s_current_freq_hz;
+                point->input_vpp = input_vpp;
+                point->output_vpp = output_vpp;
+                point->gain_db = gain_db;
+                point->phase_deg = result.phase_deg;
+                s_count++;
+                s_index++;
+
+                if (s_index >= s_target_count) {
+                    finish_sweep();
+                } else {
+                    enter_state(MEASUREMENT_SET_FREQ, 0u);
+                }
+            } else if (s_mode == MEASUREMENT_MODE_RIN) {
+                if (s_step == 0u) {
+                    s_vin_open = ch1_raw;
+                    board_control_set_fe_series(true);
+                    s_step = 1u;
+                    enter_state(MEASUREMENT_SETTLE, MEASUREMENT_SETTLE_MS);
+                } else {
+                    s_vin_loaded = ch1_raw;
+                    if (!resistance_pair_valid(s_vin_open, s_vin_loaded)) {
+                        fail(MEASUREMENT_ERROR_SIGNAL);
+                        break;
+                    }
+                    const float rin = MEASUREMENT_RIN_SERIES_OHM * s_vin_loaded /
+                                      (s_vin_open - s_vin_loaded);
+                    if (!isfinite(rin) || (rin <= 0.0f)) {
+                        fail(MEASUREMENT_ERROR_SIGNAL);
+                        break;
+                    }
+                    s_rin = rin;
+                    board_control_set_fe_series(false);
+                    s_state = MEASUREMENT_REPORT;
+                }
+            } else if (s_mode == MEASUREMENT_MODE_ROUT) {
+                if (s_step == 0u) {
+                    s_vout_open = ch2_raw;
+                    board_control_set_be_load(true);
+                    s_step = 1u;
+                    enter_state(MEASUREMENT_SETTLE, MEASUREMENT_SETTLE_MS);
+                } else {
+                    s_vout_loaded = ch2_raw;
+                    if (!resistance_pair_valid(s_vout_open, s_vout_loaded)) {
+                        fail(MEASUREMENT_ERROR_SIGNAL);
+                        break;
+                    }
+                    const float rout = MEASUREMENT_ROUT_LOAD_OHM *
+                                       (s_vout_open - s_vout_loaded) / s_vout_loaded;
+                    if (!isfinite(rout) || (rout <= 0.0f)) {
+                        fail(MEASUREMENT_ERROR_SIGNAL);
+                        break;
+                    }
+                    s_rout = rout;
+                    board_control_set_be_load(false);
+                    s_state = MEASUREMENT_REPORT;
+                }
             } else {
-                enter_state(MEASUREMENT_SET_FREQ, 0u);
+                fail(MEASUREMENT_ERROR_RANGE);
+                break;
             }
         } else if (deadline_expired(now_ms)) {
             fail(MEASUREMENT_ERROR_TIMEOUT);
@@ -242,6 +377,11 @@ measurement_state_t measurement_state(void)
     return s_state;
 }
 
+measurement_mode_t measurement_mode(void)
+{
+    return s_mode;
+}
+
 measurement_error_t measurement_error(void)
 {
     return s_error;
@@ -249,12 +389,12 @@ measurement_error_t measurement_error(void)
 
 uint32_t measurement_point_count(void)
 {
-    return s_count;
+    return (s_mode == MEASUREMENT_MODE_SWEEP) ? s_count : 0u;
 }
 
 uint32_t measurement_target_count(void)
 {
-    return s_target_count;
+    return (s_mode == MEASUREMENT_MODE_SWEEP) ? s_target_count : 0u;
 }
 
 uint32_t measurement_current_freq_hz(void)
@@ -264,12 +404,22 @@ uint32_t measurement_current_freq_hz(void)
 
 float measurement_mid_gain_db(void)
 {
-    return s_mid_gain_db;
+    return (s_mode == MEASUREMENT_MODE_SWEEP) ? s_mid_gain_db : SWEEP_INVALID_RESULT;
 }
 
 float measurement_cutoff_hz(void)
 {
-    return s_cutoff_hz;
+    return (s_mode == MEASUREMENT_MODE_SWEEP) ? s_cutoff_hz : 0.0f;
+}
+
+float measurement_input_resistance_ohm(void)
+{
+    return s_rin;
+}
+
+float measurement_output_resistance_ohm(void)
+{
+    return s_rout;
 }
 
 const measurement_point_t *measurement_points(void)

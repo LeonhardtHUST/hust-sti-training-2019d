@@ -2,9 +2,10 @@
  * @file    dds_board.h
  * @brief   AD9959 板级绑定入口。
  *
- * @note    具体 SPI / CS / RESET / IO_UPDATE 引脚取决于实际硬件接线。
- *          在引脚表确认前，默认构建不定义 XPULSE_DDS_ENABLED，本模块返回
- *          未就绪；main 会显示 DDS 不可用，而不会去猜引脚。
+ * @note    串行口使用 GPIO 位翻转：PD0=SDIO0、PD1=SCLK、PD2=CS、
+ *          PD3=I/O_UPDATE、PD4=RESET；PD5/PD6 是 FE/BE PhotoMOS 控制。
+ *          引脚定义见 Core/Inc/xpulse.h 第 9 节。删除 platformio.ini 的
+ *          -DXPULSE_DDS_ENABLED 可退回未启用分支。
  */
 
 #ifndef DDS_BOARD_H

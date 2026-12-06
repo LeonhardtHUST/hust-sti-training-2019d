@@ -1,6 +1,6 @@
 /**
  * @file    measurement.h
- * @brief   软件五：扫频测量编排（状态机 + 结果存储 + 派生量）。
+ * @brief   软件五：扫频 / 输入输出电阻测量编排（状态机 + 结果存储 + 派生量）。
  *
  * @note    本模块是软件五唯一的编排者，不含 DDS 寄存器操作，也不含信号
  *          处理算法。状态机全部在主循环内非阻塞推进，中断里只置标志。
@@ -25,6 +25,32 @@ extern "C" {
 #define MEASUREMENT_DDS_CHANNEL         0u
 #define MEASUREMENT_DDS_ASF             1023u
 
+/*
+ * 电阻测量与通道校准参数。全部允许用 -D 覆盖，便于实板标定：
+ *   - RIN 用 10 kΩ 串联电阻，ROUT 用 1 kΩ 负载，两者都在电阻测量频率下进行；
+ *   - CH1_ADC_GAIN 是 DUT 输入 -> ADC1 前端增益，CH2_ADC_GAIN 是 DUT 输出
+ *     -> ADC2 后端增益；网表默认 42.67 / 0.25，扫频点按此换算回 DUT 电压。
+ */
+#ifndef MEASUREMENT_RIN_SERIES_OHM
+#define MEASUREMENT_RIN_SERIES_OHM       10000.0f
+#endif
+
+#ifndef MEASUREMENT_ROUT_LOAD_OHM
+#define MEASUREMENT_ROUT_LOAD_OHM        1000.0f
+#endif
+
+#ifndef MEASUREMENT_RESISTANCE_FREQ_HZ
+#define MEASUREMENT_RESISTANCE_FREQ_HZ   1000u
+#endif
+
+#ifndef MEASUREMENT_CH1_ADC_GAIN
+#define MEASUREMENT_CH1_ADC_GAIN         42.67f
+#endif
+
+#ifndef MEASUREMENT_CH2_ADC_GAIN
+#define MEASUREMENT_CH2_ADC_GAIN         0.25f
+#endif
+
 /** @brief 单个频点的测量结果。CH1 视为被测电路输入，CH2 视为输出。 */
 typedef struct {
     uint32_t freq_hz;    /*!< 该点频率 */
@@ -46,6 +72,13 @@ typedef enum {
     MEASUREMENT_ERROR
 } measurement_state_t;
 
+/** @brief 测量模式：扫频或输入/输出电阻。 */
+typedef enum {
+    MEASUREMENT_MODE_SWEEP = 0,
+    MEASUREMENT_MODE_RIN,
+    MEASUREMENT_MODE_ROUT
+} measurement_mode_t;
+
 /** @brief 测量错误码。 */
 typedef enum {
     MEASUREMENT_ERROR_NONE = 0,
@@ -62,17 +95,25 @@ typedef enum {
 void measurement_init(void);
 
 /**
- * @brief 启动一次扫频测量。
+ * @brief 启动一次扫频测量（等价于 measurement_start_mode(MEASUREMENT_MODE_SWEEP)）。
  * @retval false DDS 未就绪 / 已在运行 / 参数非法
  */
 bool measurement_start(void);
 
-/** @brief 中止当前测量，停止 DDS 输出与采集，保留已完成的数据点。 */
+/**
+ * @brief 按指定模式启动一次测量。
+ * @param[in] mode SWEEP 扫频；RIN 输入电阻；ROUT 输出电阻
+ * @retval false DDS 未就绪 / 已在运行 / 参数非法
+ * @note  RIN / ROUT 会先把 FE 置为旁路、BE 置为断开，然后固定频率采集。
+ */
+bool measurement_start_mode(measurement_mode_t mode);
+
+/** @brief 中止当前测量，停止 DDS 输出与采集，断开三板切换，保留已完成的结果。 */
 void measurement_abort(void);
 
 /**
  * @brief 确认已处理 REPORT / ERROR，回到 IDLE。
- * @note  不改变已完成的数据点；下一次 measurement_start() 才清空。
+ * @note  停止 DDS、复位采集、FE 旁路、BE 断开；不改变已完成的结果。
  */
 void measurement_ack(void);
 
@@ -82,23 +123,32 @@ void measurement_poll(void);
 /** @brief 当前状态。 */
 measurement_state_t measurement_state(void);
 
+/** @brief 最近一次启动的测量模式；初始化后为 SWEEP。 */
+measurement_mode_t measurement_mode(void);
+
 /** @brief 最近一次错误码。 */
 measurement_error_t measurement_error(void);
 
-/** @brief 已完成的频点数。 */
+/** @brief 已完成的频点数；非 SWEEP 模式始终为 0。 */
 uint32_t measurement_point_count(void);
 
-/** @brief 本次计划的总频点数；未启动时为 0。 */
+/** @brief 本次计划的总频点数；非 SWEEP 模式始终为 0。 */
 uint32_t measurement_target_count(void);
 
 /** @brief 当前正在测量的频点；未启动时为 0。 */
 uint32_t measurement_current_freq_hz(void);
 
-/** @brief 本次扫频的中频增益（取所有频点最大值），无效时为负的大量级。 */
+/** @brief 本次扫频的中频增益（取所有频点最大值）；非 SWEEP 模式或无效时为负的大量级。 */
 float measurement_mid_gain_db(void);
 
-/** @brief 由曲线求得的 -3 dB 上限截止频率；未找到时为 0。 */
+/** @brief 由曲线求得的 -3 dB 上限截止频率；非 SWEEP 模式或未找到时为 0。 */
 float measurement_cutoff_hz(void);
+
+/** @brief 最近一次 RIN 结果（Ω）；未测或无效返回 0。 */
+float measurement_input_resistance_ohm(void);
+
+/** @brief 最近一次 ROUT 结果（Ω）；未测或无效返回 0。 */
+float measurement_output_resistance_ohm(void);
 
 /**
  * @brief 结果数组只读视图。

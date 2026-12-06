@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "acquisition.h"
+#include "board_control.h"
 #include "dds_board.h"
 #include "host_link.h"
 #include "key.h"
@@ -73,6 +74,64 @@ static void MX_SPI2_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+/* 状态 / 模式文本和 @STATUS 组装放在 USER CODE 块里，重新生成不会覆盖。 */
+static const char *app_measurement_state_text(measurement_state_t state)
+{
+  switch (state) {
+  case MEASUREMENT_IDLE:
+    return "IDLE";
+  case MEASUREMENT_SET_FREQ:
+    return "SET_FREQ";
+  case MEASUREMENT_SETTLE:
+    return "SETTLE";
+  case MEASUREMENT_ACQUIRE:
+    return "ACQUIRE";
+  case MEASUREMENT_ANALYZE:
+    return "ANALYZE";
+  case MEASUREMENT_STORE:
+    return "STORE";
+  case MEASUREMENT_REPORT:
+    return "REPORT";
+  case MEASUREMENT_ERROR:
+    return "ERROR";
+  default:
+    return "UNKNOWN";
+  }
+}
+
+static const char *app_measurement_mode_text(measurement_mode_t mode)
+{
+  switch (mode) {
+  case MEASUREMENT_MODE_RIN:
+    return "RIN";
+  case MEASUREMENT_MODE_ROUT:
+    return "ROUT";
+  case MEASUREMENT_MODE_SWEEP:
+  default:
+    return "SWEEP";
+  }
+}
+
+/* 只把物理上可能、且能放进 uint32 的电阻值上报；其余一律 0。 */
+static uint32_t app_resistance_ohm_u32(float ohm)
+{
+  return ((ohm > 0.0f) && (ohm < 1.0e9f)) ? (uint32_t)ohm : 0U;
+}
+
+static void app_send_status(void)
+{
+  const float cutoff = measurement_cutoff_hz();
+  const uint32_t cutoff_hz =
+      ((cutoff > 0.0f) && (cutoff < 1.0e9f)) ? (uint32_t)cutoff : 0U;
+
+  host_link_send_status(app_measurement_state_text(measurement_state()),
+                        app_measurement_mode_text(measurement_mode()),
+                        measurement_point_count(),
+                        measurement_target_count(), cutoff_hz,
+                        app_resistance_ohm_u32(measurement_input_resistance_ohm()),
+                        app_resistance_ohm_u32(measurement_output_resistance_ohm()));
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -116,7 +175,8 @@ int main(void)
   ui_init();
   key_init();
   measurement_init();
-  (void)dds_board_init();   /* 引脚未确认时返回 false，不阻塞软件四 */
+  (void)dds_board_init();   /* PD0-PD4 位翻转；失败时返回 false，不阻塞软件四 */
+  board_control_init();     /* FE 旁路、BE 断开，作为所有测量的默认态 */
   host_link_init();
   /* USER CODE END 2 */
 
@@ -130,6 +190,7 @@ int main(void)
     static uint32_t last_heartbeat_ms;
     static uint32_t last_progress_ms;
     static uint32_t last_progress_count;
+    static measurement_state_t last_reported_state = MEASUREMENT_IDLE;
 
     const uint32_t now_ms = HAL_GetTick();
 
@@ -196,52 +257,36 @@ int main(void)
         host_link_send_error("SWEEP");
       }
       break;
+    case RIN:
+      if (measurement_is_active()) {
+        host_link_send_error("BUSY");
+      } else if (!dds_board_is_ready()) {
+        host_link_send_error("DDS");
+      } else if (measurement_start_mode(MEASUREMENT_MODE_RIN)) {
+        host_link_send_ok("R");
+      } else {
+        host_link_send_error("RIN");
+      }
+      break;
+    case ROUT:
+      if (measurement_is_active()) {
+        host_link_send_error("BUSY");
+      } else if (!dds_board_is_ready()) {
+        host_link_send_error("DDS");
+      } else if (measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
+        host_link_send_ok("O");
+      } else {
+        host_link_send_error("ROUT");
+      }
+      break;
     case ABORT:
       measurement_abort();
       acq_reset();
       host_link_send_ok("A");
       break;
-    case STATUS: {
-      const measurement_state_t state = measurement_state();
-      const char *state_text = "UNKNOWN";
-      switch (state) {
-      case MEASUREMENT_IDLE:
-        state_text = "IDLE";
-        break;
-      case MEASUREMENT_SET_FREQ:
-        state_text = "SET_FREQ";
-        break;
-      case MEASUREMENT_SETTLE:
-        state_text = "SETTLE";
-        break;
-      case MEASUREMENT_ACQUIRE:
-        state_text = "ACQUIRE";
-        break;
-      case MEASUREMENT_ANALYZE:
-        state_text = "ANALYZE";
-        break;
-      case MEASUREMENT_STORE:
-        state_text = "STORE";
-        break;
-      case MEASUREMENT_REPORT:
-        state_text = "REPORT";
-        break;
-      case MEASUREMENT_ERROR:
-        state_text = "ERROR";
-        break;
-      default:
-        state_text = "UNKNOWN";
-        break;
-      }
-
-      /* 截止频率只在有效范围内转成整数上报；非法值 / NaN 一律报 0。 */
-      const float cutoff = measurement_cutoff_hz();
-      const uint32_t cutoff_hz =
-          ((cutoff > 0.0f) && (cutoff < 1.0e9f)) ? (uint32_t)cutoff : 0U;
-      host_link_send_status(state_text, measurement_point_count(),
-                            measurement_target_count(), cutoff_hz);
+    case STATUS:
+      app_send_status();
       break;
-    }
     case VERSION:
       host_link_send_version("2019d/1");
       break;
@@ -254,7 +299,7 @@ int main(void)
     }
 
     const uint32_t progress_count = measurement_point_count();
-    if (measurement_is_active() &&
+    if ((measurement_mode() == MEASUREMENT_MODE_SWEEP) && measurement_is_active() &&
         (((now_ms - last_progress_ms) >= 250U) ||
          (progress_count != last_progress_count))) {
       last_progress_ms = now_ms;
@@ -263,23 +308,51 @@ int main(void)
                              measurement_current_freq_hz());
     }
 
-    if (measurement_state() == MEASUREMENT_REPORT) {
-      ui_show_sweep_summary(measurement_mid_gain_db(), measurement_cutoff_hz(),
-                            progress_count);
-      (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
+    const measurement_state_t ui_state = measurement_state();
+    if (ui_state == MEASUREMENT_REPORT) {
+      if (measurement_mode() == MEASUREMENT_MODE_SWEEP) {
+        ui_show_sweep_summary(measurement_mid_gain_db(), measurement_cutoff_hz(),
+                              progress_count);
+        (void)uart_stream_send_sweep_csv(measurement_points(), progress_count);
+      } else {
+        ui_show_text((measurement_mode() == MEASUREMENT_MODE_RIN) ? "RIN DONE"
+                                                                  : "ROUT DONE");
+      }
+
+      /* REPORT / ERROR 时主动上报一次完整状态，上位机不用轮询；
+       * last_reported_state 防止同一状态每轮重复发送，回到 IDLE 后重置。 */
+      if (last_reported_state != MEASUREMENT_REPORT) {
+        last_reported_state = MEASUREMENT_REPORT;
+        app_send_status();
+      }
       measurement_ack();
-    } else if (measurement_state() == MEASUREMENT_ERROR) {
-      ui_show_text("SWEEP ERROR");
+    } else if (ui_state == MEASUREMENT_ERROR) {
+      const char *error_text = "SWEEP ERROR";
+      if (measurement_mode() == MEASUREMENT_MODE_RIN) {
+        error_text = "RIN ERROR";
+      } else if (measurement_mode() == MEASUREMENT_MODE_ROUT) {
+        error_text = "ROUT ERROR";
+      }
+      ui_show_text(error_text);
+      if (last_reported_state != MEASUREMENT_ERROR) {
+        last_reported_state = MEASUREMENT_ERROR;
+        app_send_status();
+      }
       measurement_ack();
-    } else if ((measurement_state() == MEASUREMENT_IDLE) && acq_is_done()) {
-      acq_frame_t frame;
-      sa_result_t result;
-      if (acq_get_frame(&frame) == ACQ_OK) {
-        /* 先算、再显示、最后把整帧文本交给 USB CDC：显示层只读结果，不改单位也不改数据。
-         * 各环节都只做一次、不重试、不阻塞等待；上位机没连或显示慢都不影响下一次按键采集。 */
-        sa_channels_analyse(&frame, &result);
-        ui_show_result(&result);
-        (void)uart_stream_send_frame(&frame);
+    } else {
+      if (ui_state == MEASUREMENT_IDLE) {
+        last_reported_state = MEASUREMENT_IDLE;
+        if (acq_is_done()) {
+          acq_frame_t frame;
+          sa_result_t result;
+          if (acq_get_frame(&frame) == ACQ_OK) {
+            /* 先算、再显示、最后把整帧文本交给 USB CDC：显示层只读结果，不改单位也不改数据。
+             * 各环节都只做一次、不重试、不阻塞等待；上位机没连或显示慢都不影响下一次按键采集。 */
+            sa_channels_analyse(&frame, &result);
+            ui_show_result(&result);
+            (void)uart_stream_send_frame(&frame);
+          }
+        }
       }
     }
   }
@@ -537,6 +610,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOC, LED_B_Pin|LED_G_Pin|LED_R_Pin, GPIO_PIN_SET);
@@ -549,6 +623,13 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_14, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOD, AD9959_SDIO0_Pin|AD9959_SCLK_Pin|AD9959_UPDATE_Pin|AD9959_RESET_Pin
+                          |FE_CTRL_Pin|BE_CTRL_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(AD9959_CS_GPIO_Port, AD9959_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pins : LED_B_Pin LED_G_Pin LED_R_Pin */
   GPIO_InitStruct.Pin = LED_B_Pin|LED_G_Pin|LED_R_Pin;
@@ -570,6 +651,15 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : AD9959_SDIO0_Pin AD9959_SCLK_Pin AD9959_CS_Pin AD9959_UPDATE_Pin
+                           AD9959_RESET_Pin FE_CTRL_Pin BE_CTRL_Pin */
+  GPIO_InitStruct.Pin = AD9959_SDIO0_Pin|AD9959_SCLK_Pin|AD9959_CS_Pin|AD9959_UPDATE_Pin
+                          |AD9959_RESET_Pin|FE_CTRL_Pin|BE_CTRL_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /*Configure GPIO pin : KEY1_Pin */
   GPIO_InitStruct.Pin = KEY1_Pin;

@@ -186,6 +186,49 @@ extern "C" {
 #define XPULSE_OSC_OUT_L_Pin        GPIO_PIN_15     /* PC15-OSC32_OUT，pin 9 */
 #define XPULSE_OSC_OUT_L_GPIO_Port  GPIOC
 
+/* ==========================================================================
+ * 9. AD9959 / 三板控制（XPulse P3）
+ *    P3 排针直接接 AD9959 模块 P2（模块板载 25 MHz 晶振，PLL ×20 →
+ *    500 MSPS，CH0 SMA 接三板前端 RF1）：
+ *      PD0 -> P2 pin 9  SDIO0（主机 MOSI）
+ *      PD1 -> P2 pin 12 SCLK
+ *      PD2 -> P2 pin 10 CS（低有效）
+ *      PD3 -> P2 pin 8  I/O_UPDATE（高脉冲）
+ *      PD4 -> P2 pin 6  REST（高有效复位）
+ *      PD5 -> FE_CTRL（前端 10 kΩ 串联切换；高 = PhotoMOS 闭合 / 旁路 10 kΩ）
+ *      PD6 -> BE_CTRL（后端 1 kΩ 负载切换；高 = PhotoMOS 闭合 / 接入 1 kΩ）
+ *    PD7 未使用；AD9959 P2 的 P0-P3、PDC、SDIO1-3 全部接 GND，串行口按
+ *    2-wire 单端模式使用（只走 SDIO0）。
+ * ========================================================================== */
+#define XPULSE_DDS_SDIO0_Pin        GPIO_PIN_0      /* PD0（P3 排针），AD9959 P2 pin 9 */
+#define XPULSE_DDS_SDIO0_GPIO_Port  GPIOD
+#define XPULSE_DDS_SCLK_Pin         GPIO_PIN_1      /* PD1，AD9959 P2 pin 12 */
+#define XPULSE_DDS_SCLK_GPIO_Port   GPIOD
+#define XPULSE_DDS_CS_Pin           GPIO_PIN_2      /* PD2，AD9959 P2 pin 10 */
+#define XPULSE_DDS_CS_GPIO_Port     GPIOD
+#define XPULSE_DDS_UPDATE_Pin       GPIO_PIN_3      /* PD3，AD9959 P2 pin 8 */
+#define XPULSE_DDS_UPDATE_GPIO_Port GPIOD
+#define XPULSE_DDS_RESET_Pin        GPIO_PIN_4      /* PD4，AD9959 P2 pin 6 */
+#define XPULSE_DDS_RESET_GPIO_Port  GPIOD
+#define XPULSE_FE_CTRL_Pin          GPIO_PIN_5      /* PD5，前端 10 kΩ 切换 */
+#define XPULSE_FE_CTRL_GPIO_Port    GPIOD
+#define XPULSE_BE_CTRL_Pin          GPIO_PIN_6      /* PD6，后端 1 kΩ 负载切换 */
+#define XPULSE_BE_CTRL_GPIO_Port    GPIOD
+
+/* AD9959 控制脚有效电平：CS 低有效；I/O_UPDATE 与 RESET 都是高有效。
+ * FE_CTRL / BE_CTRL 高电平 = PhotoMOS 闭合（前端旁路 10 kΩ / 后端接入 1 kΩ），
+ * 低电平 = 断开。 */
+#define XPULSE_DDS_CS_ACTIVE        GPIO_PIN_RESET
+#define XPULSE_DDS_CS_INACTIVE      GPIO_PIN_SET
+#define XPULSE_DDS_UPDATE_ACTIVE    GPIO_PIN_SET
+#define XPULSE_DDS_UPDATE_INACTIVE  GPIO_PIN_RESET
+#define XPULSE_DDS_RESET_ACTIVE     GPIO_PIN_SET
+#define XPULSE_DDS_RESET_INACTIVE   GPIO_PIN_RESET
+#define XPULSE_FE_CTRL_ON           GPIO_PIN_SET
+#define XPULSE_FE_CTRL_OFF          GPIO_PIN_RESET
+#define XPULSE_BE_LOAD_ON           GPIO_PIN_SET
+#define XPULSE_BE_LOAD_OFF          GPIO_PIN_RESET
+
 /* NRST 是专用复位脚（PG10，pin 14），不能当普通 GPIO，只做说明不留宏；
  * 板上有 KEY2 复位键，需要软件复位请用 NVIC_SystemReset()。 */
 
