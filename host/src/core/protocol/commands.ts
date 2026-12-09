@@ -3,13 +3,13 @@
  *
  * 命令格式见 docs/HOST-PROTOCOL.md：
  *
- *     主机 -> 设备：C / S / R / O / A / ? / V、
+ *     主机 -> 设备：C / S / L / R / O / A / ? / V、
  *                   W <fmin> <fmax> <points> <settle_ms>、
  *                   D <ms>、T <0|1>，各占一行
  *     设备 -> 主机：@OK C、@ERR BUSY、@STATUS state=...,mode=...,
  *                   points=...,target=...,cutoff_hz=...,rin_ohm=...,
  *                   rout_ohm=...,err=...,fmin=...,fmax=...,cfgpts=...,
- *                   settle=...,dbl=...,test=...、
+ *                   settle=...,dbl=...,test=...,loop=...、
  *                   @CLICK ms=...,thr=...,ok=...,n=...,first=...、@VERSION <id>
  *
  * 设备同一时刻只处理一条命令，因此 CommandQueue 把 send() 串行化：
@@ -96,6 +96,7 @@ function parseStatus(body: string, raw: string): ControlMessage {
     settleMs?: number;
     doubleClickMs?: number;
     clickTest?: boolean;
+    continuous?: boolean;
   } = {};
 
   // 固件实际格式：state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,
@@ -141,6 +142,8 @@ function parseStatus(body: string, raw: string): ControlMessage {
         status.doubleClickMs = parseCount(value);
       } else if (key === 'test' || key === 'clicktest') {
         status.clickTest = parseCount(value) > 0;
+      } else if (key === 'loop' || key === 'continuous') {
+        status.continuous = parseCount(value) > 0;
       }
     }
   } else {
@@ -169,6 +172,7 @@ function parseStatus(body: string, raw: string): ControlMessage {
     settleMs: status.settleMs ?? 0,
     doubleClickMs: status.doubleClickMs ?? 0,
     clickTest: status.clickTest ?? false,
+    continuous: status.continuous ?? false,
     raw,
   };
 }

@@ -423,6 +423,7 @@ static void app_send_status(void)
       .settle_ms = config.settle_ms,
       .double_click_ms = key_double_click_ms(),
       .click_test = app_click_test_active ? 1U : 0U,
+      .continuous = measurement_continuous() ? 1U : 0U,
   };
 
   host_link_send_status(&status);
@@ -605,6 +606,18 @@ int main(void)
         host_link_send_error("SWEEP");
       }
       break;
+    case LOOP:
+      if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
+        host_link_send_error("BUSY");
+      } else if (!dds_board_is_ready()) {
+        host_link_send_error("DDS");
+      } else if (measurement_start_loop()) {
+        ui_bode_leave();
+        host_link_send_ok("L");
+      } else {
+        host_link_send_error("SWEEP");
+      }
+      break;
     case RIN:
       if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
@@ -758,8 +771,10 @@ int main(void)
         }
 
         /* REPORT / ERROR 时主动上报一次完整状态，上位机不用轮询；
-         * last_reported_state 防止同一状态每轮重复发送，回到 IDLE 后重置。 */
-        if (last_reported_state != MEASUREMENT_REPORT) {
+         * last_reported_state 防止同一状态每轮重复发送，回到 IDLE 后重置。
+         * 持续扫频每轮都发一次 REPORT，必须每轮都上报，不能只发第一次。 */
+        if (measurement_continuous() ||
+            (last_reported_state != MEASUREMENT_REPORT)) {
           last_reported_state = MEASUREMENT_REPORT;
           app_send_status();
         }

@@ -69,6 +69,8 @@ export type ControlMessage =
       doubleClickMs: number;
       /** 是否处于 KEY1 交互测试模式。 */
       clickTest: boolean;
+      /** 是否处于持续扫频模式；老固件没有该字段时为 false。 */
+      continuous: boolean;
       raw: string;
     }
   | {
@@ -114,7 +116,7 @@ export type RoutingEvent =
   | { type: 'ignored'; line: string };
 
 /** 固定单字符命令；带参数的命令见下方 Command 模板类型。 */
-export type SimpleCommand = 'C' | 'S' | 'R' | 'O' | 'A' | 'F' | '?' | 'V';
+export type SimpleCommand = 'C' | 'S' | 'L' | 'R' | 'O' | 'A' | 'F' | '?' | 'V';
 
 /**
  * 主机可以发送的命令。

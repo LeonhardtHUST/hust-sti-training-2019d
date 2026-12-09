@@ -126,6 +126,9 @@ let waveformViewOverride: {
 let lastSweepResult: SweepResult | null = null;
 let currentSweepPoints: SweepPoint[] = [];
 let sweepInProgress = false;
+/** 当前是否由本机启动了持续扫频；设备 @STATUS loop=1 也会同步它。 */
+let continuousSweep = false;
+let continuousSweepCount = 0;
 let grantedPorts: SerialPort[] = [];
 let connecting = false;
 let disconnecting = false;
@@ -145,6 +148,8 @@ function commandLabel(command: Command): string {
   switch (tag) {
     case 'W':
       return 'W（扫频参数）';
+    case 'L':
+      return 'L（持续扫频）';
     case 'D':
       return 'D（双击窗口）';
     case 'T':
@@ -233,7 +238,12 @@ function beginSweep(): void {
   ui.updateSweepPointCount(0);
   ui.setSweepProgress(0, 0);
   ui.renderSweepPoints([], '正在接收扫频数据…');
-  ui.appendLog('info', '收到扫频表头，开始接收频点');
+  if (!continuousSweep || continuousSweepCount === 0) {
+    ui.appendLog(
+      'info',
+      continuousSweep ? '收到持续扫频表头，开始接收频点' : '收到扫频表头，开始接收频点',
+    );
+  }
 }
 
 function addSweepPoint(point: SweepPoint): void {
@@ -258,10 +268,18 @@ function finishSweep(result: SweepResult): void {
 
   const cutoff =
     result.cutoffHz > 0 ? formatFrequency(result.cutoffHz) : '未找到';
-  ui.appendLog(
-    'ok',
-    `扫频完成：${result.points.length} 点，中频增益 ${formatDb(result.midGainDb)}，−3 dB 截止 ${cutoff}`,
-  );
+  if (continuousSweep) {
+    continuousSweepCount += 1;
+    ui.appendLog(
+      'ok',
+      `持续扫频 #${continuousSweepCount} 完成：${result.points.length} 点，中频增益 ${formatDb(result.midGainDb)}，−3 dB 截止 ${cutoff}`,
+    );
+  } else {
+    ui.appendLog(
+      'ok',
+      `扫频完成：${result.points.length} 点，中频增益 ${formatDb(result.midGainDb)}，−3 dB 截止 ${cutoff}`,
+    );
+  }
 
   // 扫频结束后自动做一次本机复核；板载 F 的 @FAULT 会在随后覆盖主结果。
   // 演示模式的合成曲线不是被测放大器，不能拿来套故障模板。
@@ -489,6 +507,15 @@ function handleControlMessage(message: ControlMessage): void {
       clickTestActive = message.clickTest;
       ui.setClickTestActive(clickTestActive);
 
+      /* 设备状态是持续扫频的权威来源：停止后 loop=0，重连/换固件时也能复位。 */
+      if (message.continuous !== continuousSweep) {
+        continuousSweep = message.continuous;
+        if (!continuousSweep) {
+          continuousSweepCount = 0;
+        }
+        ui.setContinuousSweep(continuousSweep);
+      }
+
       const errorCode = message.error.trim().toUpperCase();
       if (errorCode.length > 0 && errorCode !== 'NONE') {
         const hint = ERROR_HINTS[errorCode] ?? '设备返回错误';
@@ -641,6 +668,9 @@ function handleUnexpectedDisconnect(reason: string): void {
   commandQueue.cancelAll('串口已断开');
   router.reset();
   lineSplitter.reset();
+  continuousSweep = false;
+  continuousSweepCount = 0;
+  ui.setContinuousSweep(false);
   restoreCompletedSweepUi();
   resetResistanceState();
   resetClickTestUi();
@@ -671,6 +701,9 @@ function prepareForNewSession(): void {
   lastSweepResult = null;
   currentSweepPoints = [];
   sweepInProgress = false;
+  continuousSweep = false;
+  continuousSweepCount = 0;
+  ui.setContinuousSweep(false);
   firmwareVersion = 'unknown';
   lastDeviceState = 'UNKNOWN';
   lastDeviceError = 'NONE';
@@ -821,6 +854,9 @@ async function closePort(reason: string): Promise<void> {
 
   router.reset();
   lineSplitter.reset();
+  continuousSweep = false;
+  continuousSweepCount = 0;
+  ui.setContinuousSweep(false);
   restoreCompletedSweepUi();
   resetResistanceState();
   resetClickTestUi();
@@ -1196,9 +1232,24 @@ async function sendCommand(command: Command): Promise<void> {
         ui.setClickTestActive(clickTestActive);
       }
 
+      if (command === 'L') {
+        continuousSweep = true;
+        continuousSweepCount = 0;
+        ui.setContinuousSweep(true);
+        ui.setCommandStatus('持续扫频中：按“停止”或 A 结束', 'info');
+      } else if (command === 'A') {
+        continuousSweep = false;
+        continuousSweepCount = 0;
+        ui.setContinuousSweep(false);
+      } else if (command === 'S' || command === 'R' || command === 'O' || command === 'F') {
+        continuousSweep = false;
+        continuousSweepCount = 0;
+        ui.setContinuousSweep(false);
+      }
+
       // 启动扫频或电阻测量后立即查一次状态，拿 target 与测量结果；
       // 设备进入 REPORT/ERROR 时也会主动发 @STATUS，这里再查一次兜底。
-      if (command === 'S' || command === 'R' || command === 'O') {
+      if (command === 'S' || command === 'L' || command === 'R' || command === 'O') {
         void sendCommand('?');
       }
     } else {
@@ -1612,6 +1663,7 @@ async function handleImportSessionJson(file: File): Promise<void> {
 const KEY_COMMANDS: Readonly<Record<string, Command | undefined>> = {
   c: 'C',
   s: 'S',
+  l: 'L',
   r: 'R',
   o: 'O',
   a: 'A',
@@ -1673,6 +1725,9 @@ function bindEvents(): void {
   });
   ui.cmdSButton.addEventListener('click', () => {
     void sendCommand('S');
+  });
+  ui.cmdLButton.addEventListener('click', () => {
+    void sendCommand('L');
   });
   ui.cmdRButton.addEventListener('click', () => {
     void sendCommand('R');

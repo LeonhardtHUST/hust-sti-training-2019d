@@ -48,6 +48,7 @@ static float    s_vout_open;
 static float    s_vout_loaded;
 static float    s_rin;
 static float    s_rout;
+static bool     s_continuous;
 
 static bool deadline_expired(uint32_t now_ms)
 {
@@ -88,6 +89,8 @@ static void fail(measurement_error_t error)
 {
     s_error = error;
     s_state = MEASUREMENT_ERROR;
+    /* 持续扫频遇到错误时停止循环，避免在错误状态下无限重试。 */
+    s_continuous = false;
 
     /* 出错时尽量让 DDS 停止输出、采集回到空闲、三板回到默认直通； */
     /* 失败不再级联成新错误，已完成的结果保留。 */
@@ -145,6 +148,7 @@ void measurement_init(void)
     s_vout_loaded = 0.0f;
     s_rin = 0.0f;
     s_rout = 0.0f;
+    s_continuous = false;
 }
 
 bool measurement_set_sweep_config(const measurement_sweep_config_t *config)
@@ -167,13 +171,26 @@ measurement_sweep_config_t measurement_sweep_run_config(void)
     return s_run_sweep_config;
 }
 
+static bool start_mode(measurement_mode_t mode, bool continuous);
+
 bool measurement_start(void)
 {
     return measurement_start_mode(MEASUREMENT_MODE_SWEEP);
 }
 
+bool measurement_start_loop(void)
+{
+    return start_mode(MEASUREMENT_MODE_SWEEP, true);
+}
+
 bool measurement_start_mode(measurement_mode_t mode)
 {
+    return start_mode(mode, false);
+}
+
+static bool start_mode(measurement_mode_t mode, bool continuous)
+{
+    s_continuous = false;
     if (measurement_is_active()) {
         return false;
     }
@@ -209,6 +226,7 @@ bool measurement_start_mode(measurement_mode_t mode)
     /* 清掉可能尚未取走的单次采集帧，保证测量从干净状态开始。 */
     acq_reset();
 
+    s_continuous = continuous && (mode == MEASUREMENT_MODE_SWEEP);
     s_error = MEASUREMENT_ERROR_NONE;
     s_mode = mode;
     s_count = 0u;
@@ -249,6 +267,7 @@ bool measurement_start_mode(measurement_mode_t mode)
 
 void measurement_abort(void)
 {
+    s_continuous = false;
     if (dds_is_ready()) {
         (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
     }
@@ -260,7 +279,21 @@ void measurement_abort(void)
 
 void measurement_ack(void)
 {
+    /* 持续扫频：REPORT 被主循环消费后不关 DDS，清零本轮点数和派生量，
+     * 直接回到 SET_FREQ 开始下一轮；停止由 measurement_abort() 完成。 */
+    if ((s_state == MEASUREMENT_REPORT) && s_continuous &&
+        (s_mode == MEASUREMENT_MODE_SWEEP)) {
+        s_count = 0u;
+        s_index = 0u;
+        s_error = MEASUREMENT_ERROR_NONE;
+        s_mid_gain_db = SWEEP_INVALID_RESULT;
+        s_cutoff_hz = 0.0f;
+        enter_state(MEASUREMENT_SET_FREQ, 0u);
+        return;
+    }
+
     if ((s_state == MEASUREMENT_REPORT) || (s_state == MEASUREMENT_ERROR)) {
+        s_continuous = false;
         if (dds_is_ready()) {
             (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
         }
@@ -486,4 +519,9 @@ bool measurement_is_active(void)
     return (s_state != MEASUREMENT_IDLE) &&
            (s_state != MEASUREMENT_REPORT) &&
            (s_state != MEASUREMENT_ERROR);
+}
+
+bool measurement_continuous(void)
+{
+    return s_continuous;
 }

@@ -157,6 +157,7 @@ export class Ui {
 
   readonly cmdCButton: HTMLButtonElement;
   readonly cmdSButton: HTMLButtonElement;
+  readonly cmdLButton: HTMLButtonElement;
   readonly cmdRButton: HTMLButtonElement;
   readonly cmdOButton: HTMLButtonElement;
   readonly cmdAButton: HTMLButtonElement;
@@ -249,6 +250,7 @@ export class Ui {
 
     this.cmdCButton = byId<HTMLButtonElement>('cmd-c');
     this.cmdSButton = byId<HTMLButtonElement>('cmd-s');
+    this.cmdLButton = byId<HTMLButtonElement>('cmd-l');
     this.cmdRButton = byId<HTMLButtonElement>('cmd-r');
     this.cmdOButton = byId<HTMLButtonElement>('cmd-o');
     this.cmdAButton = byId<HTMLButtonElement>('cmd-a');
@@ -257,6 +259,7 @@ export class Ui {
     this.commandButtons = [
       this.cmdCButton,
       this.cmdSButton,
+      this.cmdLButton,
       this.cmdRButton,
       this.cmdOButton,
       this.cmdAButton,
@@ -407,6 +410,15 @@ export class Ui {
   setCommandStatus(text: string, level: StatusLevel): void {
     this.commandStatus.textContent = text;
     this.commandStatus.dataset.level = level;
+  }
+
+  /** 持续扫频按钮：运行中高亮，文字改为“持续扫频中”。 */
+  setContinuousSweep(active: boolean): void {
+    this.cmdLButton.classList.toggle('active', active);
+    const label = this.cmdLButton.querySelector('span');
+    if (label !== null) {
+      label.textContent = active ? '持续扫频中' : '持续扫频';
+    }
   }
 
   /** 扫频预设下拉：第一项是自定义，后面跟 SWEEP_PRESETS。 */

@@ -183,6 +183,8 @@ static host_link_command_t host_link_parse_line(void)
         return has_arguments ? UNKNOWN : CAPTURE;
     case 'S':
         return has_arguments ? UNKNOWN : SWEEP;
+    case 'L':
+        return has_arguments ? UNKNOWN : LOOP;
     case 'R':
         return has_arguments ? UNKNOWN : RIN;
     case 'O':
@@ -345,7 +347,7 @@ void host_link_send_status(const host_link_status_t *status)
                                  "@STATUS state=%s,mode=%s,points=%lu,target=%lu,"
                                  "cutoff_hz=%lu,rin_ohm=%lu,rout_ohm=%lu,err=%s,"
                                  "fmin=%lu,fmax=%lu,cfgpts=%lu,settle=%lu,"
-                                 "dbl=%lu,test=%u",
+                                 "dbl=%lu,test=%u,loop=%u",
                                  state, mode, (unsigned long)status->points,
                                  (unsigned long)status->target,
                                  (unsigned long)status->cutoff_hz,
@@ -356,7 +358,8 @@ void host_link_send_status(const host_link_status_t *status)
                                  (unsigned long)status->config_points,
                                  (unsigned long)status->settle_ms,
                                  (unsigned long)status->double_click_ms,
-                                 (unsigned)status->click_test));
+                                 (unsigned)status->click_test,
+                                 (unsigned)status->continuous));
 }
 
 void host_link_send_click(uint32_t interval_ms, uint32_t threshold_ms,

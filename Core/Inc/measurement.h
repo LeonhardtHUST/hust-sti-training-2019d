@@ -139,12 +139,23 @@ measurement_sweep_config_t measurement_sweep_run_config(void);
 bool measurement_start(void);
 
 /**
+ * @brief 启动持续扫频：同一组参数反复扫频，直到 measurement_abort()。
+ * @retval false DDS 未就绪 / 已在运行 / 参数非法
+ * @note  每轮 REPORT 后由 measurement_ack() 自动清零频点计数并重新进入
+ *        SET_FREQ；DDS 幅度保持打开，避免轮间输出中断。
+ */
+bool measurement_start_loop(void);
+
+/**
  * @brief 按指定模式启动一次测量。
  * @param[in] mode SWEEP 扫频；RIN 输入电阻；ROUT 输出电阻
  * @retval false DDS 未就绪 / 已在运行 / 参数非法
  * @note  RIN / ROUT 会先把 FE 置为旁路、BE 置为断开，然后固定频率采集。
  */
 bool measurement_start_mode(measurement_mode_t mode);
+
+/** @brief 当前是否处于持续扫频模式。 */
+bool measurement_continuous(void);
 
 /** @brief 中止当前测量，停止 DDS 输出与采集，断开三板切换，保留已完成的结果。 */
 void measurement_abort(void);

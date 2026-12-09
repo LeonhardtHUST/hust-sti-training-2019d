@@ -528,6 +528,12 @@ kbd {
   border-color: rgba(248, 113, 113, 0.7);
 }
 
+.command.active {
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.12);
+}
+
 .status-strip {
   display: flex;
   align-items: center;

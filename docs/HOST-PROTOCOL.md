@@ -58,7 +58,8 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 - 默认 61 个频点（100 Hz–100 kHz，20 点/十倍频程），上位机按实际行数解析；
   上位机可用 `W` 在运行期改成 2–128 点、100 Hz–100 kHz 内的任意对数扫频，
   见 §4.3。
-- 扫频结束判定：连续 250 ms 没有新的 5 字段数据行，或收到 2 字段波形行。
+- 扫频结束判定：连续 250 ms 没有新的 5 字段数据行，或收到 2 字段波形行；
+  持续扫频时下一轮的表头会先触发上一轮的 `sweep-end`，再开始新一轮。
 - 数值校验：频率 > 0；Vpp ≥ 0；增益/相位必须是有限数。
 
 ## 4. 控制命令
@@ -71,6 +72,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 | --- | --- |
 | `C` | 触发一次单次采集 |
 | `S` | 启动一次扫频 |
+| `L` | 启动持续扫频：按当前参数反复扫频，直到 `A` |
 | `R` | 测量输入电阻 |
 | `O` | 测量输出电阻 |
 | `A` | 中止当前采集、扫频或电阻测量 |
@@ -90,6 +92,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 ```text
 @OK C
 @OK S
+@OK L
 @OK R
 @OK O
 @OK A
@@ -108,15 +111,17 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @ERR ARG
 @ERR RANGE
 @ERR NODATA
-@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0
-@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0
+@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0
+@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=1
+@STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0
 @CLICK ms=320,thr=450,ok=1,n=2,first=0
 @FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
 @VERSION 2019d/1
 ```
 
 - `@OK C`：单次采集已启动。
-- `@OK S`：扫频已启动。
+- `@OK S`：单次扫频已启动。
+- `@OK L`：持续扫频已启动；每轮结束后设备自动重新开始，直到收到 `A`。
 - `@OK R` / `@OK O`：输入/输出电阻测量已启动。
 - `@OK W` / `@OK D` / `@OK T`：对应配置已生效，随后设备会主动再发一条 `@STATUS`。
 - `@OK F`：自动诊断序列已启动；最终结果用异步 `@FAULT` 返回（§4.5）。
@@ -163,6 +168,22 @@ W <fmin> <fmax> <points> <settle_ms>
 - 配置保存在 RAM，**断电恢复固件默认值 100 Hz–100 kHz / 61 点 / 10 ms**；
   不写 Flash，避免课程调试期间反复擦写。
 - `@STATUS` 的 `fmin` / `fmax` / `cfgpts` / `settle` 回读的是待生效配置。
+
+### 4.3.1 持续扫频 `L`
+
+```text
+L          使用当前 W 参数反复扫频，直到 A
+A          停止持续扫频
+```
+
+- 每轮结束时设备发 `@STATUS state=REPORT,...,loop=1`，然后自动从 `fmin` 重新开始；
+  不会在两轮之间关闭 DDS，避免输出中断。
+- **每轮都会重新发送扫频 CSV 表头和数据行**。上位机收到新表头时结束上一轮、
+  开始新一轮；`@STATUS loop=1` 表示循环仍在进行。
+- `A` 停止后设备回 `IDLE`，`@STATUS loop=0`，DDS 关闭，FE 回旁路、BE 回断开。
+- 持续扫频期间 `S` / `R` / `O` / `F` / `C` 返回 `@ERR BUSY`；`A` 始终可用。
+- 任一频点出错（`SIGNAL` / `TIMEOUT` / `DDS` / `ACQ`）会停止循环并进入 `ERROR`，
+  排除故障后重新发 `L`。
 
 ### 4.4 双击窗口与按键测试 `D` / `T`
 

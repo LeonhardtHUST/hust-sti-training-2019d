@@ -11,11 +11,13 @@ const STATUS_COMPAT = {
   settleMs: 0,
   doubleClickMs: 0,
   clickTest: false,
+  continuous: false,
 };
 
 test('encodeCommand: 每条命令一行', () => {
   assert.equal(encodeCommand('C'), 'C\n');
   assert.equal(encodeCommand('S'), 'S\n');
+  assert.equal(encodeCommand('L'), 'L\n');
   assert.equal(encodeCommand('R'), 'R\n');
   assert.equal(encodeCommand('O'), 'O\n');
   assert.equal(encodeCommand('A'), 'A\n');
@@ -273,7 +275,35 @@ test('parseControlLine: @STATUS 扩展字段（扫频配置 / 双击 / 测试）
       settleMs: 10,
       doubleClickMs: 450,
       clickTest: true,
+      continuous: false,
       raw: '@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=1',
+    },
+  );
+});
+
+test('parseControlLine: @STATUS loop=1 持续扫频', () => {
+  assert.deepEqual(
+    parseControlLine(
+      '@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=1',
+    ),
+    {
+      kind: 'status',
+      state: 'RUN',
+      mode: 'SWEEP',
+      points: 12,
+      target: 61,
+      cutoffHz: 0,
+      rinOhm: 0,
+      routOhm: 0,
+      error: 'NONE',
+      fMinHz: 100,
+      fMaxHz: 100000,
+      configPoints: 61,
+      settleMs: 10,
+      doubleClickMs: 450,
+      clickTest: false,
+      continuous: true,
+      raw: '@STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=1',
     },
   );
 });
@@ -299,6 +329,7 @@ test('parseControlLine: @STATUS 扩展字段非法值时归零', () => {
       settleMs: 0,
       doubleClickMs: 0,
       clickTest: false,
+      continuous: false,
       raw: '@STATUS state=IDLE,fmin=abc,fmax=-1,cfgpts=x,settle=,dbl=abc,test=',
     },
   );

@@ -32,6 +32,7 @@ typedef enum {
     NONE = 0, /*!< 没有完整命令行（含空行） */
     CAPTURE,  /*!< 'C' 单次采集 */
     SWEEP,    /*!< 'S' 启动扫频 */
+    LOOP,     /*!< 'L' 启动持续扫频，直到 'A' */
     RIN,      /*!< 'R' 测量输入电阻 */
     ROUT,     /*!< 'O' 测量输出电阻 */
     ABORT,    /*!< 'A' 中止采集 / 扫频 / 电阻测量 */
@@ -69,6 +70,7 @@ typedef struct {
     uint32_t settle_ms;
     uint32_t double_click_ms;
     uint8_t click_test;
+    uint8_t continuous; /*!< 1 = 持续扫频中 */
 } host_link_status_t;
 
 /** @brief @FAULT 的完整内容；dB 字段以 0.01 dB 为单位，避免 %f。 */
