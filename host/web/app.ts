@@ -24,10 +24,13 @@ import {
   faultLabelZh,
   matchSweepPreset,
   parseControlLine,
+  parseSessionFile,
+  parseSweepCsvFile,
   sweepConfigCommand,
   validateSweepConfig,
   FAULT_CODES,
   SWEEP_PRESETS,
+  SWEEP_EXPORT_HEADER,
   DEFAULT_SWEEP_CONFIG,
 } from '../src/core/index.ts';
 import type {
@@ -37,8 +40,10 @@ import type {
   FaultCode,
   FaultFeatures,
   FaultResult,
+  ImportedSession,
   RoutingEvent,
   Sample,
+  SessionSnapshot,
   SweepConfig,
   SweepPoint,
   SweepResult,
@@ -112,6 +117,12 @@ let waveformCount = 0;
 let sweepTarget = 0;
 let lastFrame: WaveformFrame | null = null;
 let lastAnalysis: WaveformAnalysis | null = null;
+/** 导入会话时固定波形换算参数；实时波形 / 演示模式会清空。 */
+let waveformViewOverride: {
+  config: AnalysisConfig;
+  meta: string;
+  samplesPerFrame: number;
+} | null = null;
 let lastSweepResult: SweepResult | null = null;
 let currentSweepPoints: SweepPoint[] = [];
 let sweepInProgress = false;
@@ -540,9 +551,18 @@ function clearSweepIdleTimer(): void {
   }
 }
 
-function updateWaveformView(frame: WaveformFrame): void {
+function updateWaveformView(
+  frame: WaveformFrame,
+  viewOverride: {
+    config: AnalysisConfig;
+    meta: string;
+    samplesPerFrame: number;
+  } | null = null,
+): void {
   lastFrame = frame;
-  const analysis = analyzeWaveform(frame.samples, analysisConfig);
+  waveformViewOverride = viewOverride;
+  const config = viewOverride?.config ?? analysisConfig;
+  const analysis = analyzeWaveform(frame.samples, config);
   lastAnalysis = analysis;
 
   const time = waveformTimeAxis(frame.samples.length);
@@ -557,13 +577,14 @@ function updateWaveformView(frame: WaveformFrame): void {
   waveformPlot.setWaveform(time, ch1Mv, ch2Mv);
   ui.updateWaveformStats(analysis);
   ui.setWaveformMeta(
-    `帧 #${frame.seq} · ${frame.samples.length} 点 · ${(frame.samples.length * 0.0025).toFixed(3)} ms`,
+    viewOverride?.meta ??
+      `帧 #${frame.seq} · ${frame.samples.length} 点 · ${(frame.samples.length * 0.0025).toFixed(3)} ms`,
   );
 }
 
 function refreshWaveformAnalysis(): void {
   if (lastFrame !== null) {
-    updateWaveformView(lastFrame);
+    updateWaveformView(lastFrame, waveformViewOverride);
   }
 }
 
@@ -646,6 +667,7 @@ function prepareForNewSession(): void {
   sweepTarget = 0;
   lastFrame = null;
   lastAnalysis = null;
+  waveformViewOverride = null;
   lastSweepResult = null;
   currentSweepPoints = [];
   sweepInProgress = false;
@@ -1273,9 +1295,7 @@ function getSweepCsv(): string | null {
     return null;
   }
 
-  const lines = [
-    'freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg,host_gain_db,host_cutoff_hz',
-  ];
+  const lines = [SWEEP_EXPORT_HEADER];
 
   for (const point of data.points) {
     const hostGainDb =
@@ -1328,16 +1348,17 @@ function handleExportSweep(): void {
 
 function handleExportSession(): void {
   const sweep = getSweepExportData();
-  const snapshot = {
+  const waveformConfig = waveformViewOverride?.config ?? analysisConfig;
+  const snapshot: SessionSnapshot = {
     exportedAt: new Date().toISOString(),
     demo: demoMode,
     protocol: '2019D USB CDC',
     config: {
-      vref: analysisConfig.vref,
-      frontendScale: analysisConfig.frontendScale,
-      fullScale: analysisConfig.fullScale ?? 4096,
-      samplesPerPeriod: analysisConfig.samplesPerPeriod ?? 400,
-      samplesPerFrame,
+      vref: waveformConfig.vref,
+      frontendScale: waveformConfig.frontendScale,
+      fullScale: waveformConfig.fullScale ?? 4096,
+      samplesPerPeriod: waveformConfig.samplesPerPeriod ?? 400,
+      samplesPerFrame: waveformViewOverride?.samplesPerFrame ?? samplesPerFrame,
       sweep: ui.readSweepInputs(),
       doubleClickMs: ui.readDoubleClickMs(),
     },
@@ -1380,6 +1401,212 @@ function handleExportSession(): void {
   );
   ui.appendLog('ok', `已导出会话 JSON：${filename}`);
   ui.setCommandStatus('会话 JSON 已导出', 'ok');
+}
+
+function formatImportClock(timestamp: number): string {
+  return new Date(timestamp).toLocaleString('zh-CN', { hour12: false });
+}
+
+function applyImportedSweep(
+  points: SweepPoint[],
+  label: string,
+  receivedAt: number,
+): void {
+  const analysis = analyzeSweep(points);
+  const result: SweepResult = {
+    seq: 0,
+    receivedAt,
+    points: points.slice(),
+    midGainDb: analysis.midGainDb,
+    cutoffHz: analysis.cutoffHz,
+  };
+
+  lastSweepResult = result;
+  currentSweepPoints = [];
+  sweepInProgress = false;
+  sweepTarget = result.points.length;
+
+  ui.renderSweepPoints(result.points);
+  ui.updateSweepSummary(result);
+  ui.setSweepMeta(
+    `导入 ${label} · ${result.points.length} 点 · ${formatImportClock(receivedAt)}`,
+  );
+  ui.setSweepProgress(result.points.length, result.points.length);
+  bodePlot.setSweep(result.points, result.midGainDb);
+}
+
+function clearImportedWaveform(reason: string): void {
+  lastFrame = null;
+  lastAnalysis = null;
+  waveformViewOverride = null;
+  waveformPlot.clear(reason);
+  ui.resetWaveform();
+}
+
+function clearImportedSweep(reason: string): void {
+  lastSweepResult = null;
+  currentSweepPoints = [];
+  sweepInProgress = false;
+  sweepTarget = 0;
+  ui.resetSweep();
+  bodePlot.clear(reason);
+}
+
+async function handleImportSweepCsv(file: File): Promise<void> {
+  try {
+    const text = await file.text();
+    const parsed = parseSweepCsvFile(text);
+    if (!parsed.ok) {
+      ui.appendLog('error', `导入扫频 CSV 失败：${parsed.error}`);
+      ui.setCommandStatus('扫频 CSV 导入失败', 'error');
+      return;
+    }
+
+    const { points, ignoredRows } = parsed.data;
+    clearImportedWaveform('导入的扫频 CSV 不含波形数据');
+    samplesReceived = 0;
+    waveformCount = 0;
+    ui.updateSampleCount(samplesReceived);
+    ui.updateWaveformCount(waveformCount);
+    applyImportedSweep(
+      points,
+      file.name,
+      file.lastModified > 0 ? file.lastModified : Date.now(),
+    );
+    faultBaseline = null;
+    ui.resetFault();
+    ui.setFaultStatus(
+      '已导入扫频记录；断开串口后点“运行诊断”可在本机复核',
+      'info',
+    );
+    ui.setFaultLocal('等待本机复核', 'info');
+
+    const cutoff =
+      lastSweepResult === null || lastSweepResult.cutoffHz <= 0
+        ? '未找到'
+        : formatFrequency(lastSweepResult.cutoffHz);
+    const ignored =
+      ignoredRows > 0 ? `，跳过 ${ignoredRows} 行非法数据` : '';
+    ui.appendLog(
+      'ok',
+      `已导入扫频 CSV：${file.name}（${points.length} 点${ignored}，−3 dB ${cutoff}）`,
+    );
+    ui.setCommandStatus(`已导入 ${points.length} 个扫频频点`, 'ok');
+  } catch (error) {
+    ui.appendLog('error', `读取扫频 CSV 失败：${describeError(error)}`);
+    ui.setCommandStatus('读取扫频 CSV 失败', 'error');
+  }
+}
+
+function applyImportedSession(session: ImportedSession, fileName: string): void {
+  samplesReceived =
+    session.waveform === null ? 0 : session.waveform.samples.length;
+  waveformCount = session.waveform === null ? 0 : 1;
+  ui.updateSampleCount(samplesReceived);
+  ui.updateWaveformCount(waveformCount);
+
+  if (session.waveform === null) {
+    clearImportedWaveform('会话中没有波形数据');
+  } else {
+    const config = session.config ?? analysisConfig;
+    updateWaveformView(session.waveform, {
+      config,
+      samplesPerFrame: session.samplesPerFrame ?? samplesPerFrame,
+      meta: `导入 ${fileName} · ${session.waveform.samples.length} 点 · ${formatImportClock(session.waveform.receivedAt)}`,
+    });
+  }
+
+  if (session.sweep === null) {
+    clearImportedSweep('会话中没有扫频数据');
+  } else {
+    applyImportedSweep(
+      session.sweep.points,
+      fileName,
+      session.sweep.receivedAt,
+    );
+  }
+
+  lastRinOhm = session.resistance.rinOhm;
+  lastRoutOhm = session.resistance.routOhm;
+  ui.updateResistance(lastRinOhm, lastRoutOhm);
+
+  firmwareVersion =
+    session.firmwareVersion.length > 0 ? session.firmwareVersion : 'unknown';
+  lastDeviceState =
+    session.deviceState.length > 0 ? session.deviceState : 'IMPORTED';
+  ui.setFirmwareVersion(
+    session.firmwareVersion.length > 0
+      ? `${session.firmwareVersion}（导入）`
+      : '—',
+  );
+  ui.setDeviceState('IMPORTED');
+
+  if (session.sweepConfig !== null) {
+    const preset = matchSweepPreset(session.sweepConfig);
+    ui.setSweepConfig(session.sweepConfig, preset === null ? null : preset.id);
+    updateSweepEstimate(session.sweepConfig);
+  }
+  if (session.doubleClickMs !== null) {
+    ui.setDoubleClickMs(session.doubleClickMs);
+    ui.setClickTestPad('idle', 0, ui.readDoubleClickMs());
+  }
+
+  faultBaseline = null;
+  ui.resetFault();
+  ui.setFaultStatus(
+    '已导入会话记录；断开串口后点“运行诊断”可在本机复核',
+    'info',
+  );
+  ui.setFaultLocal('等待本机复核', 'info');
+
+  const sweepCount = session.sweep === null ? 0 : session.sweep.points.length;
+  ui.appendLog(
+    'ok',
+    `已导入会话 JSON：${fileName}（波形 ${session.waveform === null ? '无' : `${session.waveform.samples.length} 点`}，扫频 ${sweepCount} 点）`,
+  );
+  ui.setCommandStatus(`已导入会话 ${fileName}`, 'ok');
+
+  if (session.exportedAt !== null) {
+    ui.appendLog('info', `会话导出时间：${session.exportedAt}`);
+  }
+  if (session.demo) {
+    ui.appendLog('info', '该会话记录来自演示模式（合成数据）');
+  }
+  if (session.deviceState.length > 0) {
+    ui.appendLog('info', `会话记录里的设备状态：${session.deviceState}`);
+  }
+  if (
+    session.samplesPerFrame !== null &&
+    session.samplesPerFrame !== samplesPerFrame
+  ) {
+    ui.appendLog(
+      'info',
+      `会话每帧点数 ${session.samplesPerFrame} 与当前 ${samplesPerFrame} 不同；只影响记录本身，未改动串口分帧`,
+    );
+  }
+  for (const warning of session.warnings) {
+    ui.appendLog('warn', `导入提示：${warning}`);
+  }
+}
+
+async function handleImportSessionJson(file: File): Promise<void> {
+  try {
+    const text = await file.text();
+    const parsed = parseSessionFile(
+      text,
+      file.lastModified > 0 ? file.lastModified : Date.now(),
+    );
+    if (!parsed.ok) {
+      ui.appendLog('error', `导入会话 JSON 失败：${parsed.error}`);
+      ui.setCommandStatus('会话 JSON 导入失败', 'error');
+      return;
+    }
+
+    applyImportedSession(parsed.session, file.name);
+  } catch (error) {
+    ui.appendLog('error', `读取会话 JSON 失败：${describeError(error)}`);
+    ui.setCommandStatus('读取会话 JSON 失败', 'error');
+  }
 }
 
 const KEY_COMMANDS: Readonly<Record<string, Command | undefined>> = {
@@ -1502,6 +1729,27 @@ function bindEvents(): void {
   ui.exportWaveformButton.addEventListener('click', handleExportWaveform);
   ui.exportSweepButton.addEventListener('click', handleExportSweep);
   ui.exportSessionButton.addEventListener('click', handleExportSession);
+
+  ui.importSweepButton.addEventListener('click', () => {
+    ui.importSweepFileInput.click();
+  });
+  ui.importSessionButton.addEventListener('click', () => {
+    ui.importSessionFileInput.click();
+  });
+  ui.importSweepFileInput.addEventListener('change', () => {
+    const file = ui.importSweepFileInput.files?.[0] ?? null;
+    ui.importSweepFileInput.value = '';
+    if (file !== null) {
+      void handleImportSweepCsv(file);
+    }
+  });
+  ui.importSessionFileInput.addEventListener('change', () => {
+    const file = ui.importSessionFileInput.files?.[0] ?? null;
+    ui.importSessionFileInput.value = '';
+    if (file !== null) {
+      void handleImportSessionJson(file);
+    }
+  });
 
   document.addEventListener('keydown', handleKeyDown);
 }

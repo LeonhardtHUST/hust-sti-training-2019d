@@ -93,10 +93,10 @@ OpenOCD 看不到 ST-Link。二选一：
 ## 上位机
 
 浏览器上位机通过 Web Serial 直接打开板载 USB CDC，支持波形、扫频 Bode、
-输入/输出电阻、CSV 导出、故障诊断和 `C/S/R/O/A/?/V` 控制命令；扫频参数与
-KEY1 双击窗口可在运行期用 `W` / `D` 下发，`T` 进入板载双击测试，`F` 自动执行
-RIN → ROUT → 快扫并返回 `@FAULT`。Node 只负责本地静态服务器，
-不接触串口。
+输入/输出电阻、CSV / 会话 JSON 的导出与回放、故障诊断和 `C/S/R/O/A/?/V`
+控制命令；扫频参数与 KEY1 双击窗口可在运行期用 `W` / `D` 下发，`T` 进入
+板载双击测试，`F` 自动执行 RIN → ROUT → 快扫并返回 `@FAULT`。Node 只负责
+本地静态服务器，不接触串口。
 
 ```bash
 pnpm --dir host install

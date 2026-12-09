@@ -44,6 +44,7 @@ const DEVICE_STATE_LABELS: Readonly<Record<string, string>> = {
   ERROR: '错误',
   BUSY: '忙',
   DEMO: '演示',
+  IMPORTED: '导入记录',
   UNKNOWN: '未知',
 };
 
@@ -220,6 +221,10 @@ export class Ui {
   readonly exportWaveformButton: HTMLButtonElement;
   readonly exportSweepButton: HTMLButtonElement;
   readonly exportSessionButton: HTMLButtonElement;
+  readonly importSweepButton: HTMLButtonElement;
+  readonly importSessionButton: HTMLButtonElement;
+  readonly importSweepFileInput: HTMLInputElement;
+  readonly importSessionFileInput: HTMLInputElement;
 
   #supported = true;
   #connected = false;
@@ -324,6 +329,10 @@ export class Ui {
     this.exportWaveformButton = byId<HTMLButtonElement>('export-waveform');
     this.exportSweepButton = byId<HTMLButtonElement>('export-sweep');
     this.exportSessionButton = byId<HTMLButtonElement>('export-session');
+    this.importSweepButton = byId<HTMLButtonElement>('import-sweep');
+    this.importSessionButton = byId<HTMLButtonElement>('import-session');
+    this.importSweepFileInput = byId<HTMLInputElement>('import-sweep-file');
+    this.importSessionFileInput = byId<HTMLInputElement>('import-session-file');
 
     this.resetCounters();
     this.resetWaveform();
@@ -631,6 +640,10 @@ export class Ui {
 
   setWaveformMeta(text: string): void {
     this.waveformMeta.textContent = text;
+  }
+
+  setSweepMeta(text: string): void {
+    this.sweepMeta.textContent = text;
   }
 
   resetSweep(): void {

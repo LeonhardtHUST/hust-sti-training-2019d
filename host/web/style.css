@@ -894,6 +894,14 @@ td.empty {
   margin-bottom: 2px;
 }
 
+.export-group-label {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .export-panel .hint {
   margin-top: 3px;
 }

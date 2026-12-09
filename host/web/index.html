@@ -315,11 +315,20 @@
         </div>
 
         <div class="panel export-panel">
-          <h2>导出</h2>
+          <h2>导出 / 导入</h2>
+          <div class="export-group-label">导出</div>
           <button id="export-waveform" type="button">波形 CSV</button>
           <button id="export-sweep" type="button">扫频 CSV</button>
           <button id="export-session" type="button">会话 JSON</button>
-          <p class="hint">导出在浏览器内用 Blob 完成，数据不会上传。</p>
+          <div class="export-group-label">导入（仅在本页回放）</div>
+          <button id="import-sweep" type="button">导入扫频 CSV</button>
+          <button id="import-session" type="button">导入会话 JSON</button>
+          <input id="import-sweep-file" type="file" accept=".csv,text/csv" hidden />
+          <input id="import-session-file" type="file" accept=".json,application/json" hidden />
+          <p class="hint">
+            导出在浏览器内用 Blob 完成，数据不会上传；导入只用于查看已导出的记录，
+            不会下发到设备。
+          </p>
         </div>
       </section>
 

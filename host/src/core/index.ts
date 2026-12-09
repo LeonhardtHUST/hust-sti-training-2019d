@@ -10,6 +10,19 @@ export type * from './types.ts';
 
 export { LineSplitter } from './line-splitter.ts';
 
+export {
+  SWEEP_EXPORT_HEADER,
+  isSweepFileHeader,
+  parseSweepCsvFile,
+} from './import/sweep-file.ts';
+export type { SweepCsvImport, SweepCsvImportResult } from './import/sweep-file.ts';
+export { parseSessionFile } from './import/session-file.ts';
+export type {
+  ImportedSession,
+  SessionImportResult,
+  SessionSnapshot,
+} from './import/session-file.ts';
+
 export { WaveformAssembler } from './protocol/firewater.ts';
 export {
   SWEEP_CSV_HEADER,
