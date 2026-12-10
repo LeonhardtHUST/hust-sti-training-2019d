@@ -148,6 +148,8 @@ function commandLabel(command: Command): string {
   switch (tag) {
     case 'W':
       return 'W（扫频参数）';
+    case 'K':
+      return 'K（DDS 保持）';
     case 'L':
       return 'L（持续扫频）';
     case 'D':
@@ -1271,6 +1273,18 @@ async function sendCommand(command: Command): Promise<void> {
   }
 }
 
+/**
+ * 单次采集前先让 DDS CH0 保持 1 kHz/满量程。
+ *
+ * 固件 C 命令只启动 ADC/DMA，不会打开 DDS；扫频结束后 ASF 已被清 0，
+ * 直接发 C 会采到“关机瞬态 + 直流”，不是正弦。旧固件不认识 K，会回
+ * @ERR ARG；sendCommand 记录失败后仍继续发 C，保持向后兼容。
+ */
+async function captureWaveform(): Promise<void> {
+  await sendCommand('K 1000 1023');
+  await sendCommand('C');
+}
+
 function downloadText(filename: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -1703,7 +1717,11 @@ function handleKeyDown(event: KeyboardEvent): void {
   }
 
   event.preventDefault();
-  void sendCommand(command);
+  if (command === 'C') {
+    void captureWaveform();
+  } else {
+    void sendCommand(command);
+  }
 }
 
 function bindEvents(): void {
@@ -1721,7 +1739,7 @@ function bindEvents(): void {
   });
 
   ui.cmdCButton.addEventListener('click', () => {
-    void sendCommand('C');
+    void captureWaveform();
   });
   ui.cmdSButton.addEventListener('click', () => {
     void sendCommand('S');

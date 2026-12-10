@@ -123,12 +123,14 @@ export type SimpleCommand = 'C' | 'S' | 'L' | 'R' | 'O' | 'A' | 'F' | '?' | 'V';
  *
  * 单字符命令保持原样；带参数命令用空格分隔，由设备端 host_link 解析：
  *   W <fmin> <fmax> <points> <settle_ms>  运行时扫频参数
+ *   K <freq_hz> <asf>                     CH0 保持输出（调试/单次采集前置）
  *   D <ms>                                双击判定窗口
  *   T <0|1>                               进入/退出 KEY1 交互测试
  */
 export type Command =
   | SimpleCommand
   | `W ${number} ${number} ${number} ${number}`
+  | `K ${number} ${number}`
   | `D ${number}`
   | `T ${0 | 1}`;
 
