@@ -22,6 +22,7 @@ AD9959 实机联调仍属于 L5 硬件测试范围，未在本次代码工作中
 
 - [软件四：双通道正弦参数测量](docs/software4.md)
 - [软件五：AD9959 扫频与电路特性测试](docs/software5.md)
+- [2019D 工程报告（实测、问题与下一步）](docs/REPORT-2019D.md)
 - [被测放大器理论分析与故障范式](docs/DUT-ANALYSIS.md)
 - [TFT 界面与故障显示矩阵](docs/UI-MATRIX.md)
 - [TFT 字体与平滑渲染流水线](docs/FONT-PIPELINE.md)
