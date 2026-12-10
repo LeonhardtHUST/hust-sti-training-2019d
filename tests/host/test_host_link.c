@@ -210,7 +210,7 @@ static void test_responses(void)
     expect_text("status idle",
                 "@STATUS state=IDLE,mode=SWEEP,points=0,target=0,cutoff_hz=0,"
                 "rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,"
-                "settle=10,dbl=450,test=0\n");
+                "settle=10,dbl=450,test=0,loop=0\n");
 
     const host_link_status_t run_status = {
         .state = "SET_FREQ", .mode = "SWEEP", .error = "NONE",
@@ -222,7 +222,7 @@ static void test_responses(void)
     expect_text("status running",
                 "@STATUS state=SET_FREQ,mode=SWEEP,points=12,target=61,"
                 "cutoff_hz=3456,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,"
-                "fmax=100000,cfgpts=61,settle=10,dbl=450,test=1\n");
+                "fmax=100000,cfgpts=61,settle=10,dbl=450,test=1,loop=0\n");
 
     const host_link_status_t error_status = {
         .state = "ERROR", .mode = "SWEEP", .error = "SIGNAL",
@@ -234,7 +234,7 @@ static void test_responses(void)
     expect_text("status max values",
                 "@STATUS state=ERROR,mode=SWEEP,points=61,target=61,"
                 "cutoff_hz=4294967295,rin_ohm=2064,rout_ohm=0,err=SIGNAL,"
-                "fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0\n");
+                "fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0\n");
 
     const host_link_status_t rout_status = {
         .state = "REPORT", .mode = "ROUT", .error = "NONE",
@@ -245,7 +245,7 @@ static void test_responses(void)
     expect_text("status resistance",
                 "@STATUS state=REPORT,mode=ROUT,points=0,target=0,cutoff_hz=0,"
                 "rin_ohm=0,rout_ohm=2818,err=NONE,fmin=100,fmax=100000,"
-                "cfgpts=61,settle=10,dbl=450,test=0\n");
+                "cfgpts=61,settle=10,dbl=450,test=0,loop=0\n");
 
     const host_link_status_t max_status = {
         .state = "UNKNOWN", .mode = "UNKNOWN", .error = "TIMEOUT",
@@ -262,7 +262,7 @@ static void test_responses(void)
                 "target=4294967295,cutoff_hz=4294967295,rin_ohm=4294967295,"
                 "rout_ohm=4294967295,err=TIMEOUT,fmin=4294967295,"
                 "fmax=4294967295,cfgpts=4294967295,settle=4294967295,"
-                "dbl=4294967295,test=255\n");
+                "dbl=4294967295,test=255,loop=0\n");
 
     const host_link_fault_t fault = {
         .code = "R1_OPEN", .runner_up = "R4_OPEN", .confidence = 92U,
