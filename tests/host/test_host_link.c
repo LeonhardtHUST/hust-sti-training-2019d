@@ -92,6 +92,30 @@ static void test_parse_commands(void)
     expect_command("two letters", "CC\n", UNKNOWN);
 }
 
+static void test_hold_command(void)
+{
+    host_link_init();
+
+    expect_command("hold K 1000 1023", "K 1000 1023\n", DDS_HOLD);
+
+    uint32_t freq_hz = 0U;
+    uint32_t asf = 0U;
+    if (!host_link_get_arg_u32(0U, &freq_hz) ||
+        !host_link_get_arg_u32(1U, &asf) || (freq_hz != 1000U) ||
+        (asf != 1023U) || host_link_get_arg_u32(2U, &freq_hz)) {
+        printf("FAIL %-34s freq/asf arguments mismatch\n", "hold arguments");
+        s_failures++;
+    } else {
+        printf("ok   %-34s freq=%u asf=%u\n", "hold arguments", freq_hz, asf);
+    }
+
+    expect_command("hold missing asf", "K 1000\n", BAD_ARG);
+    expect_command("hold extra argument", "K 1000 1023 7\n", BAD_ARG);
+    expect_command("hold non-numeric", "K 1k 1023\n", BAD_ARG);
+    expect_command("hold negative", "K -1 1023\n", BAD_ARG);
+    expect_command("hold u32 overflow", "K 1000 4294967296\n", BAD_ARG);
+}
+
 static void test_crlf_and_chunks(void)
 {
     host_link_init();
@@ -295,6 +319,7 @@ static void test_responses(void)
 int main(void)
 {
     test_parse_commands();
+    test_hold_command();
     test_crlf_and_chunks();
     test_empty_and_overlong();
     test_ring_overflow();

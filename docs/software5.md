@@ -6,8 +6,10 @@
 > 500 MSPS；`measurement` 已实现非阻塞扫频、对数频点、增益与 -3 dB 截止频率，
 > 以及输入/输出电阻两步测量；`board_control` 控制 PD5/PD6 的 FE/BE PhotoMOS。
 > PC 端浏览器上位机通过 Web Serial 接收波形/扫频 CSV、绘制 Bode、显示电阻并发送
-> `C/S/L/R/O/A/?/V` 与 `W/D/T/F` 控制命令；协议见 [上位机 USB CDC 协议](HOST-PROTOCOL.md)，
-> 接线见 [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
+> `C/S/L/R/O/A/?/V` 与 `W/D/T/F` 控制命令；固件另提供仅串口调试用的
+> `K <freq_hz> <asf>`，可在测量空闲时保持 CH0 输出，便于示波器单独确认 DDS 音调。
+> 协议见 [上位机 USB CDC 协议](HOST-PROTOCOL.md)，接线见
+> [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 >
 > 仍未完成的是**实板标定与验收**：DDS 实际幅度、CH1/CH2 通道增益、PhotoMOS
 > 吸合电流、DUT 跳线和 2019D 整机指标。完整硬件缺项见
@@ -233,6 +235,7 @@ f_k = f_min × (f_max / f_min)^(k / (K − 1)),  k = 0 … K−1
 - [x] Bode 页按键交互：短按移动频点光标、双击退出、长按切换原始/拟合曲线高亮
 - [x] 运行期扫频参数 `W`（100 Hz–100 kHz、2–128 点、1–200 ms），LCD/Bode 按本次配置显示
 - [x] 运行期双击窗口 `D`（150–750 ms）与 KEY1 交互测试 `T`，TFT/上位机同步 `@CLICK`
+- [x] DDS 调试保持命令 `K <freq_hz> <asf>`：测量空闲时保持 CH0 输出，供示波器确认音调/排除时钟馈通
 - [x] PC 浏览器上位机：Web Serial 接收波形/扫频，绘制 Bode 与稳健拟合曲线，导出 CSV，发送 `C/S/L/R/O/A/?/V`、`W/D/T` 与 `F`
 - [x] 持续扫频 `L`：按当前参数循环扫频，`A` 停止；每轮重新发送 CSV 表头，`@STATUS loop=1` 标识循环
 - [x] 截止频率等派生量计算

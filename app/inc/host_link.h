@@ -7,8 +7,9 @@
  *             主机 -> 设备：C 单次采集 / S 启动扫频 / R 输入电阻 / O 输出电阻 /
  *                          A 中止 / ? 状态 / V 版本 /
  *                          W <fmin> <fmax> <points> <settle_ms> 设置扫频参数 /
- *                          D <ms> 设置双击窗口 / T <0|1> 进入/退出按键测试
- *             设备 -> 主机：@OK C|S|R|O|A|W|D|T、@ERR <CODE>、@STATUS ...、
+ *                          D <ms> 设置双击窗口 / T <0|1> 进入/退出按键测试 /
+ *                          K <freq_hz> <asf> 保持 DDS CH0 输出（调试）
+ *             设备 -> 主机：@OK C|S|R|O|A|W|D|T|K、@ERR <CODE>、@STATUS ...、
  *                          @CLICK ...、@VERSION ...
  *
  *          所有控制应答都以 '@' 开头，不会与 uart_stream 的 "ch1,ch2" 波形行
@@ -42,6 +43,7 @@ typedef enum {
     DOUBLE_CLICK, /*!< 'D <ms>' 设置双击窗口 */
     CLICK_TEST,   /*!< 'T <0|1>' 进入/退出按键交互测试 */
     DIAGNOSE,     /*!< 'F' 启动一次自动故障诊断（RIN -> ROUT -> SWEEP） */
+    DDS_HOLD,     /*!< 'K <freq_hz> <asf>' 保持 DDS CH0 输出（调试） */
     BAD_ARG,      /*!< 已知命令但参数数量或格式错误 */
     UNKNOWN       /*!< 无法识别的命令或超长行 */
 } host_link_command_t;

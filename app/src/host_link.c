@@ -142,7 +142,7 @@ static bool host_link_parse_args(uint32_t position, uint32_t end, uint32_t expec
     return true;
 }
 
-/** @brief 去掉首尾空白后把命令行翻译成命令，并保留 W/D/T 的整数参数。 */
+/** @brief 去掉首尾空白后把命令行翻译成命令，并保留 W/D/T/K 的整数参数。 */
 static host_link_command_t host_link_parse_line(void)
 {
     uint32_t begin = 0U;
@@ -205,6 +205,9 @@ static host_link_command_t host_link_parse_line(void)
                                                              : BAD_ARG;
     case 'T':
         return host_link_parse_args(argument_start, end, 1U) ? CLICK_TEST
+                                                             : BAD_ARG;
+    case 'K':
+        return host_link_parse_args(argument_start, end, 2U) ? DDS_HOLD
                                                              : BAD_ARG;
     default:
         return UNKNOWN;

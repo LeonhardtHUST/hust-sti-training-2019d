@@ -168,9 +168,13 @@ try {
         }
     }
 
-    # C 采 800 点。注意：当前固件的 C 不打开 DDS，扫频结束后 DDS 幅度为 0，
-    # 所以这里采到的波形很可能是“先衰减后全 0”；analyze.py 会标记。
+    # C 采 800 点。C 本身不打开 DDS；先发 K 保持 CH0 1 kHz 满量程。
+    # 旧固件不认识 K（返回 @ERR CMD），此时退回原行为，由 analyze.py 标记全 0。
     if ($Waveform) {
+        $holdAck = Send-Command -Command 'K 1000 1023'
+        if ($holdAck -match '^@OK') {
+            Start-Sleep -Milliseconds 200
+        }
         $ack = Send-Command -Command 'C'
         if ($ack -notmatch '^@OK') {
             $captureError = "C 命令失败：$ack"
@@ -189,6 +193,9 @@ try {
             if ($waveformSamples.Count -ne 800) {
                 $captureError = "波形点数不是 800（实际 $($waveformSamples.Count)）"
             }
+        }
+        if ($holdAck -match '^@OK') {
+            $null = Send-Command -Command 'A'
         }
     }
 

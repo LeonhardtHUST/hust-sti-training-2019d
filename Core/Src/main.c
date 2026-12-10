@@ -28,6 +28,7 @@
 #include "acquisition.h"
 #include "board_control.h"
 #include "dds_board.h"
+#include "dds.h"
 #include "fault_diag.h"
 #include "host_link.h"
 #include "key.h"
@@ -654,6 +655,29 @@ int main(void)
         host_link_send_error("RANGE");
       }
       break;
+    case DDS_HOLD: {
+      /* 调试命令：把 CH0 保持在指定频率/幅度，便于示波器单独确认 DDS 音调。
+       * 不启动采集，也不改扫频配置；后续 S/L/R/O/F 会按测量流程覆盖输出。 */
+      uint32_t freq_hz = 0U;
+      uint32_t asf = 0U;
+      if (!host_link_get_arg_u32(0U, &freq_hz) ||
+          !host_link_get_arg_u32(1U, &asf) || (freq_hz == 0U) ||
+          (asf > DDS_ASF_MAX)) {
+        host_link_send_error("ARG");
+      } else if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
+        host_link_send_error("BUSY");
+      } else if (!dds_board_is_ready()) {
+        host_link_send_error("DDS");
+      } else if (freq_hz > (dds_sysclk_hz() / 2U)) {
+        host_link_send_error("ARG");
+      } else if (!dds_set_frequency(MEASUREMENT_DDS_CHANNEL, freq_hz) ||
+                 !dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, (uint16_t)asf)) {
+        host_link_send_error("DDS");
+      } else {
+        host_link_send_ok("K");
+      }
+      break;
+    }
     case ABORT:
       ui_bode_leave();
       measurement_abort();

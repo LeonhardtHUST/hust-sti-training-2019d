@@ -21,11 +21,13 @@
 | `V` | 查询 `@VERSION` |
 | `W fmin fmax points settle_ms` | 设置下一次扫频参数 |
 | `D ms` / `T 0\|1` | 双击窗口 / 按键测试 |
+| `K freq_hz asf` | 调试：保持 DDS CH0 输出（测量空闲时），供示波器/`C` 使用 |
 
 ## 设备 → 主机
 
 ```text
 @OK C
+@OK K
 @ERR BUSY
 @STATUS state=REPORT,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=2060,rout_ohm=2820,err=NONE,fmin=1000,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0
 freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
@@ -43,7 +45,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 ## 时序与失败点
 
 - `S` 约 `points × (settle_ms + 25 ms)`；61 点/10 ms 约 2.1 s。
-- `C` 一帧 800 行，约 10–15 ms；`C` **不打开 DDS**，扫频结束后 DDS 幅度为 0，所以 `C` 可能采到“先衰减后全 0”。
+- `C` 一帧 800 行，约 10–15 ms；`C` **不打开 DDS**，扫频结束后 DDS 幅度为 0。新固件先发 `K 1000 1023` 保持输出再发 `C`；旧固件没有 `K`，会采到“先衰减后全 0”。
 - `R`/`O` 各两次采集，约几十 ms；信号太小或 FE/BE 不切换时返回 `SIGNAL`。
 - `F` 的第一步是 **RIN**，固定 1 kHz；RIN 失败会停在第一步，不会进入 ROUT/扫频。
 - `L` 的每轮 REPORT 后会自动重启；`A` 停止。
@@ -54,9 +56,9 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 2. **100 Hz 窗口**：2 ms 采集窗口在 100 Hz 只有 0.2 周期，Vpp 随相位变化；扫频先用 `Fmin=1000`。
 3. **midGain 虚高**：输入 <0.5 mV 的点用“输出地板 ÷ 噪声输入”算增益，会把 midGain 抬到 50 dB 以上，截止频率落到 Fmin。
 4. **RIN/ROUT 离谱**：4 点周期/80 MHz 下 113 Ω/333 Ω 之类的结果无效；先修 DDS。
-5. **C 波形全 0**：非零点只有前几个，说明采集时 DDS 已关；当前固件 `C` 不打开 DDS。
+5. **C 波形全 0**：非零点只有前几个，说明采集时 DDS 已关；先发 `K 1000 1023`，再发 `C`。旧固件不支持 `K` 时会返回 `@ERR CMD`。
 
 ## 脚本对应
 
-- `scripts/sweep.ps1`：发 `?/V/W/S/C/R/O/F/A`，写 `capture.json` + `raw.log`。
+- `scripts/sweep.ps1`：发 `?/V/W/S/K/C/A/R/O/F`，写 `capture.json` + `raw.log`。
 - `scripts/analyze.py`：读 `capture.json` 或上位机 `session.json`，生成 `report.md`、`session.json`、`sweep.csv`、`waveform.csv`、`bode.svg`、`waveform.svg`。
