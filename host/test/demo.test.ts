@@ -110,13 +110,17 @@ test('formatSweepCutoff: 上限在扫频范围外时显示 > 100 kHz', () => {
 
 test('F 保留诊断专用频段，独立于默认宽带扫频', { timeout: 2000 }, async () => {
   const frequencies: number[] = [];
+  let highHz = 0;
   let finish!: () => void;
   const done = new Promise<void>((resolve) => { finish = resolve; });
   const device = new DemoDevice({
     timeScale: 0.01,
     emit(line) {
       if (/^\d+,/.test(line)) frequencies.push(Number(line.split(',')[0]));
-      if (line.startsWith('@FAULT')) finish();
+      if (line.startsWith('@FAULT')) {
+        highHz = Number(/\bfh=(\d+)/.exec(line)?.[1]);
+        finish();
+      }
     },
   });
   try {
@@ -124,7 +128,8 @@ test('F 保留诊断专用频段，独立于默认宽带扫频', { timeout: 2000
     await done;
     assert.equal(frequencies.length, 31);
     assert.equal(frequencies[0], 100);
-    assert.equal(frequencies.at(-1), 100000);
+    assert.equal(frequencies.at(-1), 250000);
+    assert.ok(highHz > 170000 && highHz < 210000, `fH=${highHz}`);
     assert.ok(frequencies.includes(1000));
   } finally {
     device.dispose();

@@ -223,7 +223,7 @@ F
 保存当前扫频配置
 → RIN（FE 旁路 / 串 10k）
 → ROUT（BE 空载 / 接 1k）
-→ SWEEP（31 点、5 ms，100 Hz–100 kHz，约 0.93 s）
+→ SWEEP（31 点、5 ms，100 Hz–250 kHz，约 1.04 s）
 → 特征提取 + 故障模板评分
 → @FAULT
 → 恢复原扫频配置，@STATUS 回到 IDLE

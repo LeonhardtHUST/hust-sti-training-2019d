@@ -117,8 +117,7 @@ export function formatFrequency(hertz: number): string {
  * −3 dB 截止频率的展示文本。
  *
  * cutoffHz = 0 表示扫频范围内没有“从 threshold 上方跌到下方”的交点。
- * 若最高频点仍在 mid−3 dB 以上，说明截止在扫频上限之外（正常 9013 板
- * 的 fH≈173 kHz），显示 “> 100 kHz” 比笼统的“未找到”更有信息量。
+ * 若最高频点仍在 mid−3 dB 以上，显示本次扫频上限作为下界。
  */
 export function formatSweepCutoff(result: SweepResult): string {
   if (!Number.isFinite(result.midGainDb)) return '未覆盖 1 kHz';

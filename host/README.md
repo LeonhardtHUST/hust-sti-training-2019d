@@ -64,7 +64,7 @@ Web Serial 要求安全上下文，`http://127.0.0.1` 和 `http://localhost` 满
 6. 没有硬件时可以打开“演示模式”。演示模式不是静态假数据，而是在协议层
    模拟一台工作正常的 2019D：按 `docs/HARDWARE-WIRING.md` 与
    `docs/DUT-ANALYSIS.md` 的正常态基线（Rin 2.06 kΩ、Rout 2.82 kΩ、
-   1 kHz 约 43.5 dB、fL≈300 Hz、fH>100 kHz）生成 1 kHz 双通道波形和
+   1 kHz 约 43.5 dB、低频极点约 306 Hz、高频极点约 173 kHz）生成 1 kHz 双通道波形和
    2 Hz–1 MHz 对数扫频。`C/S/L/A/R/O/?/V/W/D/T/F`、双击测试、
    故障诊断、记录基线与导出/导入全部可用；命令仍走
    `CommandQueue → ProtocolRouter`，与真实串口是同一条代码路径。
@@ -88,7 +88,7 @@ Web Serial 要求安全上下文，`http://127.0.0.1` 和 `http://localhost` 满
      面板给出 1 MΩ、DC、20 MHz 带宽限制下的判据。
    - 1 kHz 约 0.1–0.2 Vpp 属正常：模块 C5 1 µF + R3 51 Ω 构成约 3.1 kHz 高通。
 9. “故障诊断”面板：
-   - 点“运行诊断”发 `F`，板子自动执行 RIN → ROUT → 31 点快扫（100 Hz–100 kHz，5 ms 稳定等待），
+   - 点“运行诊断”发 `F`，板子自动执行 RIN → ROUT → 31 点快扫（100 Hz–250 kHz，5 ms 稳定等待），
      随后返回 `@FAULT code=...,conf=...,alt=...,...`；面板显示故障码、置信度、
      次优候选、Rin/Rout 和频响特征，TFT 同时显示故障页。
    - 也可以先手动完成 R、O、S，再点“运行诊断”（未连接时直接用当前数据在本机

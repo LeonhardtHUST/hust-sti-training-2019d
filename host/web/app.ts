@@ -1143,7 +1143,7 @@ async function handleDemoToggle(): Promise<void> {
       ui.setCommandStatus('演示模式：全部按钮与命令可用', 'info');
       ui.appendLog(
         'info',
-        '演示模式已开启：虚拟设备按正常态基线生成数据（Rin 2.06 kΩ / Rout 2.82 kΩ / 1 kHz 约 43.5 dB / fL≈300 Hz / fH>100 kHz）',
+        '演示模式已开启。虚拟设备模拟正常电路，扫频或诊断后显示本次计算的截止频率。',
       );
       ui.appendLog(
         'info',

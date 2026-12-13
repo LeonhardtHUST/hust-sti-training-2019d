@@ -122,7 +122,7 @@ static void test_extract(void)
     const fault_diag_point_t points[] = {
         {10u, 15.0f}, {100u, 34.54f}, {200u, 39.10f}, {500u, 42.20f}, {1000u, 43.54f},
         {3000u, 43.81f}, {10000u, 43.81f}, {50000u, 43.51f},
-        {100000u, 42.61f},
+        {100000u, 42.61f}, {185000u, 40.54f}, {250000u, 39.00f},
     };
     const fault_diag_input_t input = {
         .rin_ohm = 2161.0f,
@@ -143,6 +143,7 @@ static void test_extract(void)
         {features.low_shape_db, 9.00f, 0.06f},
         {features.hf_droop_db, 0.30f, 0.06f},
         {features.f_low_hz, 306.1f, 1.0f},
+        {features.f_high_hz, 185000.0f, 1.0f},
     };
     for (unsigned i = 0u; i < (unsigned)(sizeof(checks) / sizeof(checks[0])); i++) {
         if (fabsf(checks[i][0] - checks[i][1]) > checks[i][2]) {
@@ -151,12 +152,13 @@ static void test_extract(void)
             s_failures++;
         }
     }
-    if (features.f_high_hz != 0.0f) {
-        printf("FAIL extract f_high: got %.1f expected 0 (above range)\n",
-               (double)features.f_high_hz);
+    fault_diag_input_t narrow = input;
+    narrow.point_count -= 2u;
+    fault_diag_features_t limited;
+    if (!fault_diag_extract(&narrow, &limited) || limited.f_high_hz != 0.0f) {
+        printf("FAIL extract expected no crossing below 100 kHz\n");
         s_failures++;
     }
-    fault_diag_input_t narrow = input;
     narrow.point_count = 4u;
     fault_diag_features_t invalid;
     if (fault_diag_extract(&narrow, &invalid) || (invalid.valid_mask & FAULT_VALID_GAIN)) {

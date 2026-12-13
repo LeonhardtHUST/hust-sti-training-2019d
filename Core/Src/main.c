@@ -273,7 +273,7 @@ static bool app_diag_begin(void)
   app_diag_saved_config = measurement_sweep_config();
   const measurement_sweep_config_t fast = {
       .f_min_hz = 100u,   /* 诊断沿用模板频段，避免 2 Hz 长帧占用 2 s 预算。 */
-      .f_max_hz = 100000u,
+      .f_max_hz = 250000u,
       .points = APP_DIAG_POINTS,
       .settle_ms = APP_DIAG_SETTLE_MS,
   };

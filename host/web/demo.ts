@@ -67,7 +67,7 @@ export const DEMO_BASELINE = {
 /** 固件 F 命令固定使用的快扫参数（docs/DUT-ANALYSIS.md §8）。 */
 const DEMO_FAST_SWEEP: SweepConfig = {
   fMinHz: 100,
-  fMaxHz: 100_000,
+  fMaxHz: 250_000,
   points: 31,
   settleMs: 5,
 };
