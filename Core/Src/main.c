@@ -503,6 +503,7 @@ int main(void)
   ui_init();
   key_init();
   measurement_init();
+  /* 模块可能晚于 MCU 上电。每次独立任务开始前重新配置 PLL，任务内部不复位。 */
   (void)dds_board_init();   /* PD0-PD4 位翻转；失败时返回 false，不阻塞软件四 */
   board_control_init();     /* FE 旁路、BE 断开，作为所有测量的默认态 */
   host_link_init();
@@ -570,7 +571,7 @@ int main(void)
       } else if ((int32_t)(now_ms - click_suppress_until_ms) < 0) {
         /* 双击退出后的余波：本次短按忽略。 */
       } else if (measurement_state() == MEASUREMENT_IDLE) {
-        if (dds_board_is_ready()) {
+        if (dds_board_init()) {
           if (measurement_start_capture(app_show_capture)) {
             app_diag_step = APP_KEY_RIN;
           }
@@ -594,7 +595,7 @@ int main(void)
         if (measurement_is_active()) {
           measurement_abort();
           ui_show_text("扫频中止");
-        } else if (dds_board_is_ready()) {
+        } else if (dds_board_init()) {
           if (measurement_start()) {
             ui_show_text("扫频开始");
           } else {
@@ -632,7 +633,7 @@ int main(void)
     case SWEEP:
       if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
-      } else if (!dds_board_is_ready()) {
+      } else if (!dds_board_init()) {
         host_link_send_error("DDS");
       } else if (measurement_start()) {
         ui_bode_leave();
@@ -644,7 +645,7 @@ int main(void)
     case LOOP:
       if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
-      } else if (!dds_board_is_ready()) {
+      } else if (!dds_board_init()) {
         host_link_send_error("DDS");
       } else if (measurement_start_loop()) {
         ui_bode_leave();
@@ -656,7 +657,7 @@ int main(void)
     case RIN:
       if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
-      } else if (!dds_board_is_ready()) {
+      } else if (!dds_board_init()) {
         host_link_send_error("DDS");
       } else if (measurement_start_mode(MEASUREMENT_MODE_RIN)) {
         ui_bode_leave();
@@ -668,7 +669,7 @@ int main(void)
     case ROUT:
       if (measurement_is_active() || (app_diag_step != APP_DIAG_IDLE)) {
         host_link_send_error("BUSY");
-      } else if (!dds_board_is_ready()) {
+      } else if (!dds_board_init()) {
         host_link_send_error("DDS");
       } else if (measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
         ui_bode_leave();
@@ -681,7 +682,7 @@ int main(void)
       if (app_diag_step != APP_DIAG_IDLE ||
           (measurement_state() != MEASUREMENT_IDLE) || app_click_test_active) {
         host_link_send_error("BUSY");
-      } else if (!dds_board_is_ready()) {
+      } else if (!dds_board_init()) {
         host_link_send_error("DDS");
       } else if (app_diag_begin()) {
         host_link_send_ok("F");
@@ -704,8 +705,7 @@ int main(void)
         host_link_send_error("DDS");
       } else if (freq_hz > (dds_sysclk_hz() / 2U)) {
         host_link_send_error("ARG");
-      } else if (!dds_set_enabled_frequency(freq_hz) ||
-                 !dds_set_enabled_amplitude((uint16_t)asf)) {
+      } else if (!dds_board_hold(freq_hz, (uint16_t)asf)) {
         host_link_send_error("DDS");
       } else {
         host_link_send_ok("K");
@@ -787,7 +787,7 @@ int main(void)
       host_link_send_error("ARG");
       break;
     case VERSION:
-      host_link_send_version("2019d/2");
+      host_link_send_version("2019d/3");
       break;
     case UNKNOWN:
       host_link_send_error("CMD");

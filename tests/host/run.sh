@@ -25,6 +25,12 @@ echo "== test_dds =="
     -lm -o "$BUILD/test_dds"
 "$BUILD/test_dds"
 
+echo "== test_dds_board =="
+"$CC" -I"$ROOT/tests/host/stub" $CFLAGS -DXPULSE_DDS_ENABLED \
+    "$ROOT/tests/host/test_dds_board.c" "$ROOT/app/src/dds_board.c" \
+    "$ROOT/Core/Src/dds.c" -lm -o "$BUILD/test_dds_board"
+"$BUILD/test_dds_board"
+
 echo "== test_sweep_math =="
 "$CC" $CFLAGS "$ROOT/tests/host/test_sweep_math.c" "$ROOT/app/src/sweep_math.c" \
     -lm -o "$BUILD/test_sweep_math"

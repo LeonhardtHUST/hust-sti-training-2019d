@@ -12,6 +12,7 @@
 #define DDS_BOARD_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,7 +25,10 @@ extern "C" {
  */
 bool dds_board_init(void);
 
-/** @brief 查询 AD9959 是否已就绪。 */
+/** @brief K 命令重新配置时钟后保持输出。重新配置会短暂中断上一音调。 */
+bool dds_board_hold(uint32_t freq_hz, uint16_t asf);
+
+/** @brief 仅表示本地初始化成功，无 PLL 锁定反馈。 */
 bool dds_board_is_ready(void);
 
 #ifdef __cplusplus

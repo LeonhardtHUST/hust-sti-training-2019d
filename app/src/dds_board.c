@@ -2,7 +2,7 @@
  * @file    dds_board.c
  * @brief   AD9959 的板级绑定：GPIO 位翻转串行口、CS、RESET、IO_UPDATE。
  *
- * 默认构建不定义 XPULSE_DDS_ENABLED，此时只提供返回 false 的桩，
+ * 若构建未定义 XPULSE_DDS_ENABLED，此时只提供返回 false 的桩，
  * 避免在引脚未确认时猜接线。填写 app/inc/dds_board_config.h 并启用
  * XPULSE_DDS_ENABLED 后，才编译下面的 HAL 实现。
  *
@@ -178,3 +178,10 @@ bool dds_board_is_ready(void)
 }
 
 #endif /* XPULSE_DDS_ENABLED */
+
+bool dds_board_hold(uint32_t freq_hz, uint16_t asf)
+{
+    /* 单向总线无法判断模块是否曾独立复位。先恢复 FR1，再按 500 MHz 写 FTW。 */
+    return dds_board_init() && dds_set_enabled_frequency(freq_hz) &&
+           dds_set_enabled_amplitude(asf);
+}

@@ -128,7 +128,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0
 @CLICK ms=320,thr=450,ok=1,n=2,first=0
 @FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
-@VERSION 2019d/2
+@VERSION 2019d/3
 ```
 
 - `@OK C`：单次采集已启动。
