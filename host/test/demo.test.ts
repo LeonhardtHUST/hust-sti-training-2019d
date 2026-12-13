@@ -20,7 +20,7 @@ import {
   buildDemoWaveform,
   demoTransfer,
 } from '../web/demo.ts';
-import { formatSweepCutoff } from '../web/ui.ts';
+import { formatSweepCutoff, sweepRange } from '../web/ui.ts';
 
 test('demoTransfer: 正常态低频/中频/高频基线', () => {
   const at100 = demoTransfer(100);
@@ -106,6 +106,25 @@ test('formatSweepCutoff: 上限在扫频范围外时显示 > 100 kHz', () => {
     }),
     '> 100 kHz',
   );
+});
+
+test('截止卡片使用收到的频点，只有窄频段缺少交点时才建议重扫', () => {
+  const result = (fMaxHz: number) => ({
+    ...buildDemoSweep({ fMinHz: 100, fMaxHz, points: 61, settleMs: 10 }),
+    seq: 1,
+    receivedAt: 0,
+  });
+  assert.deepEqual(sweepRange(result(100000)), {
+    detail: '本次 100 Hz–100 kHz，未测到上限交点',
+    canExtend: true,
+  });
+  const wide = result(250000);
+  assert.deepEqual(sweepRange(wide), {
+    detail: '本次 100 Hz–250 kHz',
+    canExtend: false,
+  });
+  assert.ok(wide.cutoffHz > 100000 && wide.cutoffHz < 250000);
+  assert.equal(sweepRange({ ...wide, cutoffHz: 0 }).canExtend, false);
 });
 
 test('F 保留诊断专用频段，独立于默认宽带扫频', { timeout: 2000 }, async () => {

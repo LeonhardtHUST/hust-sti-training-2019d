@@ -126,6 +126,7 @@ let sweepIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let samplesReceived = 0;
 let waveformCount = 0;
 let sweepTarget = 0;
+let sweepFormEdited = false;
 let lastFrame: WaveformFrame | null = null;
 let lastAnalysis: WaveformAnalysis | null = null;
 /** 导入会话时固定波形换算参数；实时波形 / 演示模式会清空。 */
@@ -248,6 +249,9 @@ function beginSweep(): void {
   clearSweepIdleTimer();
   currentSweepPoints = [];
   sweepInProgress = true;
+  ui.extendSweep.hidden = true;
+  ui.cutoffDetail.textContent = '正在接收频点…';
+  ui.sweepCutoff.textContent = '—';
   ui.updateSweepPointCount(0);
   ui.setSweepProgress(0, 0);
   ui.renderSweepPoints([], '正在接收扫频数据…');
@@ -484,6 +488,7 @@ function handleControlMessage(message: ControlMessage): void {
 
       // 老固件没有这些字段（全 0），保留表单里用户刚输入的值。
       if (
+        !sweepFormEdited &&
         message.fMinHz > 0 &&
         message.fMaxHz > 0 &&
         message.configPoints > 0 &&
@@ -719,6 +724,7 @@ function prepareForNewSession(): void {
   ui.resetSweep();
   ui.setDeviceState('UNKNOWN');
   ui.setFirmwareVersion('—');
+  sweepFormEdited = false;
   ui.setSweepConfig(DEFAULT_SWEEP_CONFIG, 'standard');
   updateSweepEstimate(DEFAULT_SWEEP_CONFIG);
   ui.setDoubleClickMs(450);
@@ -1010,17 +1016,19 @@ function syncSweepFormFromPreset(): void {
 }
 
 function handleSweepPresetChange(): void {
+  sweepFormEdited = true;
   syncSweepFormFromPreset();
 }
 
 function handleSweepInputChange(): void {
+  sweepFormEdited = true;
   const config = ui.readSweepInputs();
   const preset = matchSweepPreset(config);
   ui.sweepPresetSelect.value = preset === null ? 'custom' : preset.id;
   updateSweepEstimate(config);
 }
 
-async function handleSweepApply(): Promise<void> {
+async function handleSweepApply(): Promise<boolean> {
   const config = ui.readSweepInputs();
   const error = validateSweepConfig(config);
   if (error !== null) {
@@ -1029,10 +1037,14 @@ async function handleSweepApply(): Promise<void> {
     markInputInvalid(ui.sweepPointsInput);
     ui.appendLog('error', `扫频参数未下发：${error}`);
     ui.setCommandStatus('扫频参数非法', 'error');
-    return;
+    return false;
   }
 
-  await sendCommand(sweepConfigCommand(config));
+  const request = sweepConfigCommand(config);
+  if (!(await sendCommand(request))) return false;
+  if (request !== sweepConfigCommand(ui.readSweepInputs())) return false;
+  sweepFormEdited = false;
+  return true;
 }
 
 function handleDoubleClickChange(): void {
@@ -1176,6 +1188,9 @@ async function sendCommand(command: Command): Promise<boolean> {
     return false;
   }
 
+  if ((command === 'S' || command === 'L') && sweepFormEdited) {
+    if (!(await handleSweepApply())) return false;
+  }
   pendingCommands += 1;
   ui.setCommandsBusy(true);
   const label = commandLabel(command);
@@ -1216,6 +1231,10 @@ async function sendCommand(command: Command): Promise<boolean> {
       }
       return true;
     } else {
+      if (command.startsWith('W ') && result.message?.kind === 'error' &&
+          result.message.code === 'RANGE' && ui.readSweepInputs().fMaxHz > 100000) {
+        ui.cutoffDetail.textContent = '设备拒绝扫频参数，未开始新扫频。请核对板上固件是否支持扩频。';
+      }
       const raw = result.message === undefined ? '' : `（${result.message.raw}）`;
       ui.setCommandStatus(`${label} 失败：${result.error}`, 'error');
       ui.appendLog('error', `${label} 失败：${result.error}${raw}`);
@@ -1818,8 +1837,13 @@ function bindEvents(): void {
     ui.sweepPointsInput,
     ui.sweepSettleInput,
   ]) {
-    input.addEventListener('change', handleSweepInputChange);
+    input.addEventListener('input', handleSweepInputChange);
   }
+  ui.extendSweep.addEventListener('click', () => {
+    ui.setSweepConfig({ fMinHz: 100, fMaxHz: 250000, points: 61, settleMs: 10 }, null);
+    handleSweepInputChange();
+    void sendCommand('S');
+  });
   ui.sweepApplyButton.addEventListener('click', () => {
     void handleSweepApply();
   });

@@ -142,6 +142,23 @@ export function formatSweepCutoff(result: SweepResult): string {
   return '未找到';
 }
 
+/** 诊断结束后 @STATUS 会恢复用户配置，结果频段只能取自本次 CSV。 */
+export function sweepRange(result: SweepResult): { detail: string; canExtend: boolean } {
+  if (!result.points.length) return { detail: '', canExtend: false };
+  let min = Infinity;
+  let max = 0;
+  for (const { freqHz } of result.points) {
+    min = Math.min(min, freqHz);
+    max = Math.max(max, freqHz);
+  }
+  const missing = Number.isFinite(result.midGainDb) && result.cutoffHz === 0;
+  const detail = `本次 ${formatFrequency(min)}–${formatFrequency(max)}`;
+  return {
+    detail: missing ? detail + '，未测到上限交点' : detail,
+    canExtend: missing && max < 250000,
+  };
+}
+
 export function formatPhase(degrees: number): string {
   if (!isFiniteNumber(degrees)) {
     return '—';
@@ -243,6 +260,8 @@ export class Ui {
   readonly inputResistance: HTMLElement;
   readonly outputResistance: HTMLElement;
   readonly sweepMidGain: HTMLElement;
+  readonly cutoffDetail = byId<HTMLElement>('cutoff-detail');
+  readonly extendSweep = byId<HTMLButtonElement>('extend-sweep');
   readonly sweepCutoff: HTMLElement;
   readonly sweepPoints: HTMLElement;
 
@@ -338,6 +357,7 @@ export class Ui {
     this.faultMetrics = byId<HTMLElement>('fault-metrics');
     this.faultLocal = byId<HTMLElement>('fault-local');
     this.commandButtons.push(
+      this.extendSweep,
       this.sweepApplyButton,
       this.doubleClickApplyButton,
       this.clickTestToggleButton,
@@ -721,6 +741,8 @@ export class Ui {
   resetSweep(): void {
     this.sweepMidGain.textContent = '—';
     this.sweepCutoff.textContent = '—';
+    this.cutoffDetail.textContent = '';
+    this.extendSweep.hidden = true;
     this.updateSweepPointCount(0);
     this.setSweepProgress(0, 0);
     this.sweepMeta.textContent = '—';
@@ -734,6 +756,9 @@ export class Ui {
     this.sweepCutoff.textContent = Number.isFinite(result.midGainDb)
       ? low + ' / ' + formatSweepCutoff(result)
       : '未覆盖 1 kHz';
+    const range = sweepRange(result);
+    this.cutoffDetail.textContent = range.detail;
+    this.extendSweep.hidden = !range.canExtend;
     this.updateSweepPointCount(result.points.length);
     this.setSweepProgress(result.points.length, result.points.length);
     this.sweepMeta.textContent = `扫频 #${result.seq} · ${result.points.length} 点 · ${formatClock(result.receivedAt)}`;
