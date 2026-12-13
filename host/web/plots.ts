@@ -39,8 +39,9 @@ function createEmptyOverlay(container: HTMLElement, text: string): HTMLDivElemen
 
 function plotSize(container: HTMLElement): UPlotSize {
   return {
-    width: Math.max(280, Math.floor(container.clientWidth || 640)),
-    height: Math.max(180, Math.floor(container.clientHeight || 280)),
+    width: Math.max(160, Math.floor(container.clientWidth || 640)),
+    // uPlot 将图例排在绘图区下方，预留一行再计算画布高度。
+    height: Math.max(160, Math.floor(container.clientHeight || 280) - 38),
   };
 }
 
@@ -84,6 +85,7 @@ export class WaveformPlot {
           label: '时间 / ms',
           labelFont: FONT,
           size: 34,
+          space: 54,
           grid: { stroke: GRID_COLOR, width: 1 },
           ticks: { stroke: AXIS_COLOR, width: 1 },
           values: (_self, splits) => splits.map((value) => value.toFixed(2)),
@@ -103,7 +105,7 @@ export class WaveformPlot {
         {
           label: '时间',
           value: (_self, value) =>
-            value === null ? '—' : `${value.toFixed(3)} ms`,
+            value === null ? '—' : `${value.toFixed(4)} ms`,
         },
         {
           label: 'CH1',
@@ -158,7 +160,7 @@ export class WaveformPlot {
 }
 
 function bodeSplits(
-  _self: UPlot,
+  self: UPlot,
   _axisIdx: number,
   scaleMin: number,
   scaleMax: number,
@@ -187,7 +189,14 @@ function bodeSplits(
     }
   }
 
-  return splits;
+  // 在 CSS 像素空间筛选刻度，优先保留十倍频程，再补 2、5 倍刻度。
+  const gap = (max - min) * 68 / Math.max(1, self.width - 116);
+  const labels: number[] = [];
+  for (const x of [...splits.filter(Number.isInteger), ...splits.filter(v => !Number.isInteger(v))]) {
+    if (labels.every(other => Math.abs(other - x) >= gap)) labels.push(x);
+  }
+  if (!labels.length) return [min, max];
+  return labels.sort((a, b) => a - b);
 }
 
 /** 扫频 Bode：x 为 log10(f)，y 为 dB；第三条 series 是 -3 dB 参考线。 */

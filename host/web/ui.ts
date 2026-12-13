@@ -5,6 +5,7 @@
  * 不使用 innerHTML，避免把串口内容当成 HTML 解析。
  */
 
+import { sweepWarning } from '../src/core/analysis/quality.ts';
 import type {
   SweepPoint,
   SweepResult,
@@ -82,7 +83,7 @@ export function formatMv(millivolts: number): string {
   if (!isFiniteNumber(millivolts)) {
     return '—';
   }
-  return `${millivolts.toFixed(1)} mV`;
+  return `${trimFixed(millivolts.toFixed(3))} mV`;
 }
 
 export function formatDb(value: number): string {
@@ -276,6 +277,8 @@ export class Ui {
 
   readonly exportWaveformButton: HTMLButtonElement;
   readonly exportSweepButton: HTMLButtonElement;
+  readonly waveQuality = byId<HTMLElement>('wave-quality');
+  readonly sweepQuality = byId<HTMLElement>('sweep-quality');
   readonly exportSessionButton: HTMLButtonElement;
   readonly importSweepButton: HTMLButtonElement;
   readonly importSessionButton: HTMLButtonElement;
@@ -704,6 +707,7 @@ export class Ui {
   }
 
   resetWaveform(): void {
+    this.waveQuality.textContent = '';
     this.ch1Vpp.textContent = '—';
     this.ch1Dc.textContent = '—';
     this.ch2Vpp.textContent = '—';
@@ -739,6 +743,7 @@ export class Ui {
   }
 
   resetSweep(): void {
+    this.sweepQuality.textContent = '';
     this.sweepMidGain.textContent = '—';
     this.sweepCutoff.textContent = '—';
     this.cutoffDetail.textContent = '';
@@ -756,6 +761,8 @@ export class Ui {
     this.sweepCutoff.textContent = Number.isFinite(result.midGainDb)
       ? low + ' / ' + formatSweepCutoff(result)
       : '未覆盖 1 kHz';
+    this.sweepQuality.textContent = sweepWarning(result.points);
+    if (this.sweepQuality.textContent) this.sweepCutoff.textContent += '（待复核）';
     const range = sweepRange(result);
     this.cutoffDetail.textContent = range.detail;
     this.extendSweep.hidden = !range.canExtend;

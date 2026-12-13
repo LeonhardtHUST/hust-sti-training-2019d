@@ -403,7 +403,7 @@ export class DemoDevice {
       this.#busy = 'none';
       this.#state = 'IDLE';
       this.#mode = 'NONE';
-      this.#sendStatus(120);
+      this.#sendStatus(0);
       this.#timer = null;
     };
 
@@ -521,20 +521,13 @@ export class DemoDevice {
         } else {
           this.#routOhm = DEMO_BASELINE.routOhm;
         }
+        // 固件上报后立即 measurement_ack()，下一条命令可直接启动。
         this.#state = 'REPORT';
-        this.#sendStatus();
-
-        this.#timer = setTimeout(
-          () => {
-            if (this.#busy === busy) {
-              this.#busy = 'none';
-              this.#state = 'IDLE';
-              this.#mode = 'NONE';
-              this.#sendStatus();
-            }
-          },
-          200 * this.#timeScale,
-        );
+        this.#sendStatus(0);
+        this.#busy = 'none';
+        this.#state = 'IDLE';
+        this.#mode = 'NONE';
+        this.#timer = null;
       },
       320 * this.#timeScale,
     );

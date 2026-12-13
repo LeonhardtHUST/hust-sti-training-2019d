@@ -96,19 +96,13 @@
 
         <div class="button-row">
           <button id="cmd-c" class="command" type="button" disabled>
-            <span>单次采集</span><kbd>C</kbd>
+            <span>单次采集 · 波形与电阻</span><kbd>C</kbd>
           </button>
           <button id="cmd-s" class="command" type="button" disabled>
             <span>单次扫频</span><kbd>S</kbd>
           </button>
           <button id="cmd-l" class="command" type="button" disabled>
             <span>持续扫频</span><kbd>L</kbd>
-          </button>
-          <button id="cmd-r" class="command" type="button" disabled>
-            <span>输入电阻</span><kbd>R</kbd>
-          </button>
-          <button id="cmd-o" class="command" type="button" disabled>
-            <span>输出电阻</span><kbd>O</kbd>
           </button>
           <button id="cmd-a" class="command danger" type="button" disabled>
             <span>停止</span><kbd>A</kbd>
@@ -121,6 +115,18 @@
           </button>
         </div>
 
+        <details class="resistance-tools">
+          <summary>单独测量电阻</summary>
+          <div class="button-row">
+            <button id="cmd-r" class="command" type="button" disabled>
+              <span>输入电阻</span><kbd>R</kbd>
+            </button>
+            <button id="cmd-o" class="command" type="button" disabled>
+              <span>输出电阻</span><kbd>O</kbd>
+            </button>
+          </div>
+        </details>
+        <p class="hint">单次采集使用 1 kHz 激励，依次测量波形、输入电阻和输出电阻。仅查看波形可用下方 DDS 单点测试。</p>
         <div class="status-strip">
           <span><span class="label">设备状态</span><strong id="device-state">未知</strong></span>
           <span><span class="label">采样行</span><strong id="sample-count">0</strong></span>
@@ -298,6 +304,7 @@
             <h2>时域波形</h2>
             <span id="waveform-meta" class="meta">—</span>
           </div>
+          <p id="wave-quality" class="quality" role="status"></p>
           <div id="waveform-plot" class="plot"></div>
         </article>
 
@@ -306,6 +313,7 @@
             <h2>扫频 Bode</h2>
             <span id="sweep-meta" class="meta">—</span>
           </div>
+          <p id="sweep-quality" class="quality" role="status"></p>
           <div id="bode-plot" class="plot"></div>
         </article>
       </section>

@@ -680,9 +680,14 @@ kbd {
   color: var(--text);
 }
 
+.resistance-tools { margin-top: 12px; }
+.resistance-tools summary { cursor: pointer; color: var(--muted); }
+.quality { margin: 0 0 10px; color: #fbbf24; font-size: 0.9rem; line-height: 1.55; }
+.quality:empty { display: none; }
+
 .charts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin-bottom: 14px;
 }
@@ -697,7 +702,7 @@ kbd {
 
 .plot {
   position: relative;
-  height: 300px;
+  height: clamp(320px, 29vw, 430px);
   border-radius: 10px;
   background: #0a1120;
   overflow: hidden;
@@ -959,10 +964,6 @@ td.empty {
 }
 
 @media (max-width: 1120px) {
-  .charts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

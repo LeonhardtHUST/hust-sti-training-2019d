@@ -49,7 +49,9 @@ import type {
   WaveformAnalysis,
   WaveformFrame,
 } from '../src/core/index.ts';
+import { CaptureTimeout, SingleCapture } from './capture.ts';
 import { DemoDevice } from './demo.ts';
+import { waveformWarning } from '../src/core/analysis/quality.ts';
 import { BodePlot, WaveformPlot, waveformTimeAxis } from './plots.ts';
 import { SerialConnection, describePort } from './serial.ts';
 import type { SerialStatus } from './serial.ts';
@@ -68,7 +70,7 @@ const ERROR_HINTS: Readonly<Record<string, string>> = {
   RIN: '输入电阻测量失败',
   ROUT: '输出电阻测量失败',
   ACQ: '采集启动失败',
-  SIGNAL: '输入信号缺失或幅度非法',
+  SIGNAL: 'ADC 大量零码、满量程或信号异常，请检查 PA0/PA1 偏置、调理电路供电和共地',
   CMD: '设备不认识该命令',
   ARG: '命令参数数量或取值非法',
   RANGE: '扫频参数超出固件允许范围',
@@ -122,6 +124,7 @@ const commandQueue = new CommandQueue({
 
 let demoMode = false;
 let pendingCommands = 0;
+let activeCapture: SingleCapture | null = null;
 let sweepIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let samplesReceived = 0;
 let waveformCount = 0;
@@ -150,6 +153,8 @@ let lastDeviceState = 'UNKNOWN';
 let lastDeviceError = 'NONE';
 let lastRinOhm = 0;
 let lastRoutOhm = 0;
+// 中止和失败后的 IDLE 状态可能携带上一次的值，必须等各自的新报告。
+let ignoreCachedResistance = false;
 let clickTestActive = false;
 let hostClickLastMs: number | null = null;
 let faultBaseline: FaultFeatures | null = null;
@@ -202,6 +207,7 @@ function handleSerialLine(line: string): void {
       }
     }
 
+    activeCapture?.receive(event);
     handleRoutingEvent(event);
   }
 }
@@ -249,6 +255,7 @@ function beginSweep(): void {
   clearSweepIdleTimer();
   currentSweepPoints = [];
   sweepInProgress = true;
+  ui.sweepQuality.textContent = '';
   ui.extendSweep.hidden = true;
   ui.cutoffDetail.textContent = '正在接收频点…';
   ui.sweepCutoff.textContent = '—';
@@ -362,6 +369,9 @@ function showFaultResult(
 }
 
 function showBoardFault(message: Extract<ControlMessage, { kind: 'fault' }>): void {
+  lastRinOhm = message.rinOhm;
+  lastRoutOhm = message.routOhm;
+  ui.updateResistance(lastRinOhm, lastRoutOhm);
   const code = faultCodeOf(message.code);
   const runnerUp = faultCodeOf(message.runnerUp);
   showFaultResult(
@@ -476,12 +486,20 @@ function handleControlMessage(message: ControlMessage): void {
 
     case 'status': {
       lastDeviceState = message.state;
-      lastRinOhm = message.rinOhm;
-      lastRoutOhm = message.routOhm;
+      if (activeCapture) {
+        lastRinOhm = activeCapture.rinOhm;
+        lastRoutOhm = activeCapture.routOhm;
+      } else if (!ignoreCachedResistance) {
+        lastRinOhm = message.rinOhm;
+        lastRoutOhm = message.routOhm;
+      } else if (message.state === 'REPORT' || message.state === 'ERROR') {
+        if (message.mode === 'RIN') lastRinOhm = message.state === 'ERROR' ? 0 : message.rinOhm;
+        if (message.mode === 'ROUT') lastRoutOhm = message.state === 'ERROR' ? 0 : message.routOhm;
+      }
       sweepTarget = message.target;
       ui.setDeviceState(message.state, message.mode);
       ui.setSweepProgress(message.points, message.target);
-      ui.updateResistance(message.rinOhm, message.routOhm);
+      ui.updateResistance(lastRinOhm, lastRoutOhm);
       if (message.cutoffHz > 0 && lastSweepResult === null) {
         ui.updateCutoff(message.cutoffHz);
       }
@@ -607,6 +625,9 @@ function updateWaveformView(
 
   waveformPlot.setWaveform(time, ch1Mv, ch2Mv);
   ui.updateWaveformStats(analysis);
+  const warning = waveformWarning(frame.samples);
+  ui.waveQuality.textContent = warning;
+  if (warning) ui.phaseDiff.textContent = '贴轨，无法判相';
   ui.setWaveformMeta(
     viewOverride?.meta ??
       `帧 #${frame.seq} · ${frame.samples.length} 点 · ${(frame.samples.length * 0.0025).toFixed(3)} ms`,
@@ -669,6 +690,7 @@ function handleUnexpectedDisconnect(reason: string): void {
   }
 
   clearSweepIdleTimer();
+  cancelCapture();
   commandQueue.cancelAll('串口已断开');
   router.reset();
   lineSplitter.reset();
@@ -693,6 +715,7 @@ function handleUnexpectedDisconnect(reason: string): void {
 
 function prepareForNewSession(): void {
   clearSweepIdleTimer();
+  cancelCapture();
   commandQueue.cancelAll('新会话');
   router = new ProtocolRouter({ samplesPerFrame });
   lineSplitter.reset();
@@ -709,6 +732,7 @@ function prepareForNewSession(): void {
   continuousSweep = false;
   continuousSweepCount = 0;
   ui.setContinuousSweep(false);
+  ignoreCachedResistance = false;
   firmwareVersion = 'unknown';
   lastDeviceState = 'UNKNOWN';
   lastDeviceError = 'NONE';
@@ -852,6 +876,7 @@ async function closePort(reason: string): Promise<void> {
 
   disconnecting = true;
   clearSweepIdleTimer();
+  cancelCapture();
   commandQueue.cancelAll(reason);
 
   try {
@@ -1090,46 +1115,11 @@ function handleClickTestPad(): void {
   ui.setClickTestPad('wait', 0, threshold);
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** 演示模式开启后自动跑一遍完整测量，让界面立刻呈现理想工况数据。 */
+/** 与实板使用相同流程，收到波形及两项电阻后才开始扫频。 */
 async function runDemoSession(): Promise<void> {
-  await sendCommand('V');
-  if (!demoMode) {
-    return;
-  }
-  await sendCommand('?');
-  if (!demoMode) {
-    return;
-  }
-  await captureWaveform();
-  if (!demoMode) {
-    return;
-  }
-  await delay(700);
-  if (!demoMode) {
-    return;
-  }
-  await sendCommand('R');
-  if (!demoMode) {
-    return;
-  }
-  await delay(700);
-  if (!demoMode) {
-    return;
-  }
-  await sendCommand('O');
-  if (!demoMode) {
-    return;
-  }
-  await delay(700);
-  if (!demoMode) {
-    return;
-  }
+  if (!(await sendCommand('V')) || !demoMode) return;
+  if (!(await sendCommand('?')) || !demoMode) return;
+  if (!(await captureWaveform()) || !demoMode) return;
   await sendCommand('S');
 }
 
@@ -1182,6 +1172,13 @@ async function handleDemoToggle(): Promise<void> {
 }
 
 async function sendCommand(command: Command): Promise<boolean> {
+  if (activeCapture) {
+    if (command !== 'A') {
+      ui.setCommandStatus('单次采集中，按 A 可中止', 'warn');
+      return false;
+    }
+    cancelCapture();
+  }
   if (!demoMode && !serial.isConnected) {
     ui.setCommandStatus('串口未连接', 'warn');
     ui.appendLog('warn', `无法发送 ${command}：串口未连接`);
@@ -1255,16 +1252,58 @@ async function sendCommand(command: Command): Promise<boolean> {
   }
 }
 
-/**
- * 单次采集前先让 DDS CH0 保持 1 kHz/满量程。
- *
- * 固件 C 命令只启动 ADC/DMA，不会打开 DDS；扫频结束后 ASF 已被清 0，
- * 直接发 C 会采到“关机瞬态 + 直流”，不是正弦。旧固件不认识 K，会回
- * @ERR ARG；sendCommand 记录失败后仍继续发 C，保持向后兼容。
- */
-async function captureWaveform(): Promise<void> {
-  await sendCommand('K 1000 1023');
-  await sendCommand('C');
+function cancelCapture(): void {
+  if (!activeCapture) return;
+  activeCapture.cancel();
+  activeCapture = null;
+  ui.samplesPerFrameInput.disabled = false;
+  ui.setCommandsBusy(pendingCommands > 0);
+}
+
+/** 单次采集与 DDS 调试面板的裸 C 分开，避免改写调试频率或意外切换负载。 */
+async function captureWaveform(): Promise<boolean> {
+  if (activeCapture || pendingCommands || continuousSweep || sweepInProgress) {
+    ui.setCommandStatus('设备忙，等待完成或按 A 中止', 'warn');
+    return false;
+  }
+  if (!demoMode && !serial.isConnected) {
+    ui.setCommandStatus('串口未连接', 'warn');
+    return false;
+  }
+
+  const capture = new SingleCapture();
+  activeCapture = capture;
+  ignoreCachedResistance = true;
+  ui.setCommandsBusy(true);
+  ui.cmdAButton.disabled = false;
+  ui.samplesPerFrameInput.disabled = true;
+  resetResistanceState();
+  try {
+    await capture.run((command) => {
+      ui.setCommandStatus(`单次采集：发送 ${commandLabel(command)}…`, 'info');
+      ui.appendLog('tx', `→ ${command}`);
+      return commandQueue.send(command);
+    });
+    if (activeCapture !== capture) return false;
+    if (ui.waveQuality.textContent) {
+      ui.setCommandStatus('已收到波形和电阻。波形贴轨，请复核电阻读数', 'warn');
+    } else {
+      ui.setCommandStatus('单次采集完成：波形、输入电阻、输出电阻', 'ok');
+    }
+    ui.appendLog('ok', `单次采集完成：Rin ${formatResistance(capture.rinOhm)}，Rout ${formatResistance(capture.routOhm)}`);
+    return true;
+  } catch (error) {
+    if (activeCapture !== capture) return false;
+    const message = describeError(error);
+    const reason = message.includes('SIGNAL') ? `${message}：${ERROR_HINTS.SIGNAL}` : message;
+    // 失去帧或状态应答时，设备可能仍在输出激励或切换负载。
+    if (error instanceof CaptureTimeout) await sendCommand('A');
+    ui.setCommandStatus(reason, 'error');
+    ui.appendLog('error', reason);
+    return false;
+  } finally {
+    if (activeCapture === capture) cancelCapture();
+  }
 }
 
 /** 读取并校验 DDS 单点测试的频率/ASF。 */

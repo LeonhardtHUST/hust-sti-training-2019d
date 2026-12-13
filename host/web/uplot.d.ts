@@ -110,6 +110,7 @@ interface UPlotOptions {
 }
 
 interface UPlot {
+  readonly width: number;
   setData(data: UPlotAlignedData): void;
   setSize(size: UPlotSize): void;
   setScale(scaleKey: string, limits: { min: number; max: number }): void;
