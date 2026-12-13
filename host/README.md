@@ -103,6 +103,10 @@ Web Serial 要求安全上下文，`http://127.0.0.1` 和 `http://localhost` 满
      100 Hz 以上不可观测，正常结果会带提示。理论依据见
      [docs/DUT-ANALYSIS.md](../docs/DUT-ANALYSIS.md)。
 10. “导出 / 导入”面板：
+   - “会话 ZIP · 排障报告”在本地生成 `report.md`、`diagnosis-prompt.md`、`session.json`，
+     以及已有波形、扫频数据的 CSV 和 SVG。交给 agent 时请从提示词开始。可解压后导入 JSON 回放。
+     时域和 Bode 图各占一整行。波形末段长时间贴轨时，报告附前 32 点放大图和起始采样表。
+     若上限交点后增益回升或所有输入均报 0 mV，界面保留插值结果并标为待复核。
    - 导出的 `sweep-2019d-*.csv` 和 `session-2019d-*.json` 可以直接重新导入：
      扫频 CSV 恢复 Bode 图、频点表和 −3 dB 统计；会话 JSON 额外恢复波形、
      RIN/ROUT、固件版本与当时的扫频参数。

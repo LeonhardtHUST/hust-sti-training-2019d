@@ -52,6 +52,7 @@ import type {
 import { CaptureTimeout, SingleCapture } from './capture.ts';
 import { DemoDevice } from './demo.ts';
 import { waveformWarning } from '../src/core/analysis/quality.ts';
+import { buildSessionZip } from '../src/core/export/session-zip.ts';
 import { BodePlot, WaveformPlot, waveformTimeAxis } from './plots.ts';
 import { SerialConnection, describePort } from './serial.ts';
 import type { SerialStatus } from './serial.ts';
@@ -128,6 +129,9 @@ let activeCapture: SingleCapture | null = null;
 let sweepIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let samplesReceived = 0;
 let waveformCount = 0;
+let importedSource = '';
+let importedDemo = false;
+let sweepComplete = true;
 let sweepTarget = 0;
 let sweepFormEdited = false;
 let lastFrame: WaveformFrame | null = null;
@@ -285,6 +289,7 @@ function finishSweep(result: SweepResult): void {
   currentSweepPoints = [];
   sweepTarget = result.points.length;
   lastSweepResult = result;
+  sweepComplete = true;
 
   ui.renderSweepPoints(result.points);
   ui.updateSweepSummary(result);
@@ -402,6 +407,10 @@ function runLocalFaultDiagnosis(quiet = false): FaultResult | null {
     return null;
   }
 
+  if (!sweepComplete || lastSweepResult.points.every(p => p.inputVppMv === 0)) {
+    ui.setFaultLocal('扫频不完整或输入全部显示为零，暂停自动分类，请核对原始数据。', 'warn');
+    return null;
+  }
   const result = diagnoseFault(
     {
       rinOhm: lastRinOhm,
@@ -714,6 +723,9 @@ function handleUnexpectedDisconnect(reason: string): void {
 }
 
 function prepareForNewSession(): void {
+  importedSource = '';
+  importedDemo = false;
+  sweepComplete = true;
   clearSweepIdleTimer();
   cancelCapture();
   commandQueue.cancelAll('新会话');
@@ -1382,7 +1394,10 @@ async function handleDdsHold(mode: 'send' | 'capture' | 'off'): Promise<void> {
 }
 
 function downloadText(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
+  downloadBlob(filename, new Blob([content], { type: mime }));
+}
+
+function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -1443,7 +1458,7 @@ function getSweepExportData(): SweepExportData | null {
       points: lastSweepResult.points.slice(),
       midGainDb: lastSweepResult.midGainDb,
       cutoffHz: lastSweepResult.cutoffHz,
-      complete: true,
+      complete: sweepComplete,
     };
   }
 
@@ -1507,12 +1522,13 @@ function handleExportSweep(): void {
   ui.setCommandStatus('扫频 CSV 已导出', 'ok');
 }
 
-function handleExportSession(): void {
+function sessionSnapshot(): SessionSnapshot {
   const sweep = getSweepExportData();
   const waveformConfig = waveformViewOverride?.config ?? analysisConfig;
-  const snapshot: SessionSnapshot = {
+  return {
     exportedAt: new Date().toISOString(),
-    demo: demoMode,
+    demo: importedDemo || demoMode,
+    source: importedSource || (demoMode ? '演示模式' : '浏览器串口'),
     protocol: '2019D USB CDC',
     config: {
       vref: waveformConfig.vref,
@@ -1550,10 +1566,31 @@ function handleExportSession(): void {
             points: sweep.points,
             midGainDb: sweep.midGainDb,
             cutoffHz: sweep.cutoffHz,
+            receivedAt: currentSweepPoints.length ? undefined : lastSweepResult?.receivedAt,
             complete: sweep.complete,
           },
   };
+}
 
+function handleExportZip(): void {
+  const snapshot = sessionSnapshot();
+  if (!snapshot.waveform && !snapshot.sweep && !snapshot.resistance.rinOhm && !snapshot.resistance.routOhm) {
+    ui.setCommandStatus('请先采集或导入测量数据', 'warn');
+    return;
+  }
+  try {
+    const filename = `session-2019d-${fileStamp()}.zip`;
+    downloadBlob(filename, new Blob([buildSessionZip(snapshot)], { type: 'application/zip' }));
+    ui.setCommandStatus('会话 ZIP 已导出', 'ok');
+    ui.appendLog('ok', `已导出排障报告 ${filename}`);
+  } catch (error) {
+    ui.setCommandStatus('ZIP 导出失败', 'error');
+    ui.appendLog('error', describeError(error));
+  }
+}
+
+function handleExportSession(): void {
+  const snapshot = sessionSnapshot();
   const filename = `session-2019d-${fileStamp()}.json`;
   downloadText(
     filename,
@@ -1624,6 +1661,10 @@ async function handleImportSweepCsv(file: File): Promise<void> {
     }
 
     const { points, ignoredRows } = parsed.data;
+    importedSource = '导入扫频 CSV，来源未核实';
+    importedDemo = false;
+    sweepComplete = ignoredRows === 0;
+    resetResistanceState();
     clearImportedWaveform('导入的扫频 CSV 不含波形数据');
     samplesReceived = 0;
     waveformCount = 0;
@@ -1660,6 +1701,9 @@ async function handleImportSweepCsv(file: File): Promise<void> {
 }
 
 function applyImportedSession(session: ImportedSession, fileName: string): void {
+  importedSource = '导入会话 JSON' + (session.exportedAt ? `（原导出时间 ${session.exportedAt}）` : '');
+  importedDemo = session.demo;
+  sweepComplete = session.sweep?.complete !== false;
   samplesReceived =
     session.waveform === null ? 0 : session.waveform.samples.length;
   waveformCount = session.waveform === null ? 0 : 1;
@@ -1908,6 +1952,7 @@ function bindEvents(): void {
   });
   ui.exportWaveformButton.addEventListener('click', handleExportWaveform);
   ui.exportSweepButton.addEventListener('click', handleExportSweep);
+  ui.exportZipButton.addEventListener('click', handleExportZip);
   ui.exportSessionButton.addEventListener('click', handleExportSession);
 
   ui.importSweepButton.addEventListener('click', () => {

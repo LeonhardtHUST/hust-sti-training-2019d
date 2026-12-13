@@ -24,6 +24,7 @@ import type {
 
 /** 上位机导出会话 JSON 的稳定形状。 */
 export type SessionSnapshot = {
+  source?: string;
   exportedAt: string;
   demo: boolean;
   protocol: string;
@@ -61,6 +62,7 @@ export type SessionSnapshot = {
         points: SweepPoint[];
         midGainDb: number;
         cutoffHz: number;
+        receivedAt?: number;
         complete: boolean;
       };
 };
@@ -81,7 +83,7 @@ export type ImportedSession = {
   sweepConfig: SweepConfig | null;
   doubleClickMs: number | null;
   waveform: WaveformFrame | null;
-  sweep: SweepResult | null;
+  sweep: (SweepResult & { complete?: boolean }) | null;
   warnings: string[];
 };
 
@@ -269,7 +271,7 @@ function parseSweep(
   raw: unknown,
   receivedAt: number,
   warnings: string[],
-): SweepResult | null {
+): ImportedSession['sweep'] {
   if (raw === null || raw === undefined) {
     return null;
   }
@@ -314,7 +316,8 @@ function parseSweep(
   const analysis = analyzeSweep(points);
   return {
     seq: 0,
-    receivedAt,
+    receivedAt: asFiniteNumber(record.receivedAt) ?? receivedAt,
+    complete: record.complete !== false && ignored === 0,
     points,
     midGainDb: analysis.midGainDb,
     cutoffHz: analysis.cutoffHz,

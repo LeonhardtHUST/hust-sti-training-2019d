@@ -277,6 +277,7 @@ export class Ui {
 
   readonly exportWaveformButton: HTMLButtonElement;
   readonly exportSweepButton: HTMLButtonElement;
+  readonly exportZipButton = byId<HTMLButtonElement>('export-zip');
   readonly waveQuality = byId<HTMLElement>('wave-quality');
   readonly sweepQuality = byId<HTMLElement>('sweep-quality');
   readonly exportSessionButton: HTMLButtonElement;
