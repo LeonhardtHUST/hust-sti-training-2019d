@@ -92,10 +92,10 @@ test('extractFaultFeatures 与固件特征一致', () => {
     points,
   });
   assert.ok(extracted);
-  assert.ok(Math.abs(extracted.gainMidDb - 43.84) < 0.05);
-  assert.ok(Math.abs(extracted.lowShapeDb - 9.3) < 0.06);
+  assert.ok(Math.abs(extracted.gainMidDb - 43.54) < 0.05);
+  assert.ok(Math.abs(extracted.lowShapeDb - 9.0) < 0.06);
   assert.ok(Math.abs(extracted.hfDroopDb - 0.3) < 0.06);
-  assert.ok(Math.abs(extracted.fLowHz - 331.5) < 10);
+  assert.ok(Math.abs(extracted.fLowHz - 306) < 10);
   assert.equal(extracted.fHighHz, 0);
 });
 

@@ -19,7 +19,7 @@ static void expect_near(const char *label, float actual, float expected,
                         float tolerance)
 {
     const float error = fabsf(actual - expected);
-    if (error > tolerance) {
+    if (!isfinite(error) || (error > tolerance)) {
         printf("FAIL %-30s actual=%10.4f expected=%10.4f err=%.4f\n",
                label, actual, expected, error);
         s_failures++;
@@ -42,6 +42,9 @@ static void expect_u32(const char *label, uint32_t actual, uint32_t expected)
 
 static void test_point_plan(void)
 {
+    expect_u32("points 10..1M @20/dec", sweep_point_count(10u, 1000000u, 20u), 101u);
+    expect_u32("2 Hz..1 MHz high rounding", sweep_frequency_at(2u, 1000000u, 101u, 95u), 518861u);
+    expect_u32("10 Hz..1 MHz mid", sweep_frequency_at(10u, 1000000u, 101u, 40u), 1000u);
     expect_u32("points 100..100k @20/dec",
                sweep_point_count(100u, 100000u, 20u), 61u);
     expect_u32("points invalid range",
@@ -80,7 +83,31 @@ static void test_cutoff(void)
     expect_near("cutoff none", sweep_cutoff_hz(points, 4u, -10.0f),
                 0.0f, 0.001f);
     expect_near("cutoff below first", sweep_cutoff_hz(points, 4u, 30.0f),
-                100.0f, 0.001f);
+                0.0f, 0.001f);
+
+    const sweep_gain_point_t band[] = {
+        {100u, 30.0f}, {1000u, 40.0f}, {10000u, 37.0f}, {100000u, 20.0f},
+    };
+    expect_near("ignore low-side attenuation", sweep_cutoff_hz(band, 4u, 37.0f),
+                10000.0f, 0.01f);
+    float mid, low, high;
+    sweep_band_edges(band, 4u, &mid, &low, &high);
+    expect_near("direct mid", mid, 40.0f, 0.001f);
+    expect_near("low edge", low, 501.187f, 0.01f);
+    expect_near("high edge", high, 10000.0f, 0.01f);
+
+    const sweep_gain_point_t ripple[] = {
+        {10u, 25.0f}, {100u, 41.0f}, {250u, 37.0f}, {500u, 39.0f},
+        {2000u, 41.0f}, {4000u, 37.0f}, {8000u, 50.0f}, {16000u, 20.0f},
+    };
+    sweep_band_edges(ripple, 8u, &mid, &low, &high);
+    expect_near("log-interpolated mid", mid, 40.0f, 0.001f);
+    expect_near("nearest low", low, 250.0f, 0.01f);
+    expect_near("nearest high", high, 4000.0f, 0.01f);
+    sweep_band_edges(ripple, 4u, &mid, &low, &high);
+    expect_near("missing mid", mid, SWEEP_INVALID_RESULT, 0.0f);
+    expect_near("missing low", low, 0.0f, 0.0f);
+    expect_near("missing high", high, 0.0f, 0.0f);
 }
 
 static void test_resistance(void)

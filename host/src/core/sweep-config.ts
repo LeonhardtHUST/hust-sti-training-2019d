@@ -10,18 +10,18 @@ import type { Command } from './types.ts';
 
 /** 固件接受的扫频范围与点数边界，必须与 measurement.h 的宏一致。 */
 export const SWEEP_LIMITS = {
-  minHz: 100,
-  maxHz: 100000,
+  minHz: 2,
+  maxHz: 1000000,
   minPoints: 2,
   maxPoints: 128,
-  minSettleMs: 1,
+  minSettleMs: 5,
   maxSettleMs: 200,
   /** 固件单次扫频耗时上限（估计值），超出时上位机拒绝。 */
   maxDurationMs: 20000,
 } as const;
 
 /**
- * 单频点的固定开销估计：DDS 写频 + 400 kHz/800 点采集 + 分析。
+ * 单频点的固定开销估计：DDS 写频 + 分析。
  * 只用于给用户一个扫频时间量级，不是固件测量值。
  */
 const POINT_OVERHEAD_MS = 25;
@@ -39,11 +39,11 @@ export type SweepPreset = {
   config: SweepConfig;
 };
 
-/** 默认挡位与固件上电默认值一致：100 Hz–100 kHz、61 点、10 ms。 */
+/** 默认挡位与固件上电默认值一致：2 Hz–1 MHz、101 点、10 ms。 */
 export const DEFAULT_SWEEP_CONFIG: SweepConfig = {
-  fMinHz: 100,
-  fMaxHz: 100000,
-  points: 61,
+  fMinHz: 2,
+  fMaxHz: 1000000,
+  points: 101,
   settleMs: 10,
 };
 
@@ -51,18 +51,18 @@ export const DEFAULT_SWEEP_CONFIG: SweepConfig = {
 export const SWEEP_PRESETS: readonly SweepPreset[] = [
   {
     id: 'fast',
-    label: '快速：31 点 / 5 ms',
-    config: { fMinHz: 100, fMaxHz: 100000, points: 31, settleMs: 5 },
+    label: '快速：51 点 / 5 ms',
+    config: { fMinHz: 2, fMaxHz: 1000000, points: 51, settleMs: 5 },
   },
   {
     id: 'standard',
-    label: '标准：61 点 / 10 ms（默认）',
-    config: { fMinHz: 100, fMaxHz: 100000, points: 61, settleMs: 10 },
+    label: '标准：101 点 / 10 ms（默认）',
+    config: DEFAULT_SWEEP_CONFIG,
   },
   {
     id: 'fine',
     label: '精细：121 点 / 10 ms',
-    config: { fMinHz: 100, fMaxHz: 100000, points: 121, settleMs: 10 },
+    config: { fMinHz: 2, fMaxHz: 1000000, points: 121, settleMs: 10 },
   },
   {
     id: 'audio',
@@ -71,8 +71,8 @@ export const SWEEP_PRESETS: readonly SweepPreset[] = [
   },
   {
     id: 'high',
-    label: '高频段：1 kHz–100 kHz / 61 点',
-    config: { fMinHz: 1000, fMaxHz: 100000, points: 61, settleMs: 10 },
+    label: '高频段：1 kHz–1 MHz / 61 点',
+    config: { fMinHz: 1000, fMaxHz: 1000000, points: 61, settleMs: 10 },
   },
 ];
 
@@ -101,9 +101,38 @@ function isIntegerIn(value: number, min: number, max: number): boolean {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
-/** 按“每十倍频程点数”估算整个扫频的固定开销与总时长。 */
+/** 与固件一致，保留整 Hz、端点和可容纳的 1 kHz 参考点。 */
+export function sweepFrequencies({ fMinHz, fMaxHz, points }: SweepConfig): number[] {
+  if (!isIntegerIn(points, SWEEP_LIMITS.minPoints, SWEEP_LIMITS.maxPoints)) return [];
+  const last = points - 1;
+  // 与固件 float / powf 的各步舍入一致，避免高频点相差 1 Hz。
+  const f32 = Math.fround;
+  const ratio = f32(fMaxHz / fMinHz);
+  let anchor = -1;
+  if (fMinHz < 1000 && fMaxHz > 1000 && points >= 3) {
+    const ideal = Math.round(last * Math.log(1000 / fMinHz) / Math.log(ratio));
+    const lower = Math.max(1, last - (fMaxHz - 1000));
+    const upper = Math.min(last - 1, 1000 - fMinHz);
+    anchor = Math.min(upper, Math.max(lower, ideal));
+  }
+  const frequencies: number[] = [];
+  let previous = fMinHz - 1;
+  for (let i = 0; i <= last; i++) {
+    let ceiling = fMaxHz - (last - i);
+    if (i < anchor) ceiling = Math.min(ceiling, 1000 - (anchor - i));
+    const scaled = f32(fMinHz * f32(ratio ** f32(i / last)));
+    const rounded = Math.floor(f32(scaled + 0.5));
+    previous = i === anchor ? 1000 : Math.min(ceiling, Math.max(previous + 1, rounded));
+    frequencies.push(previous);
+  }
+  return frequencies;
+}
+
+/** 按整 Hz 对数频点估算两周期采样时间及固定开销。 */
 export function estimateSweepMs(config: SweepConfig): number {
-  return config.points * (config.settleMs + POINT_OVERHEAD_MS);
+  let total = config.points * (config.settleMs + POINT_OVERHEAD_MS);
+  for (const hz of sweepFrequencies(config)) total += Math.ceil(2000 / hz);
+  return total;
 }
 
 /**
@@ -122,6 +151,9 @@ export function validateSweepConfig(config: SweepConfig): string | null {
   }
   if (!isIntegerIn(config.points, SWEEP_LIMITS.minPoints, SWEEP_LIMITS.maxPoints)) {
     return `点数必须是 ${SWEEP_LIMITS.minPoints}–${SWEEP_LIMITS.maxPoints} 的整数`;
+  }
+  if (config.points > config.fMaxHz - config.fMinHz + 1) {
+    return '点数超过频段内可用的整数频率数';
   }
   if (
     !isIntegerIn(config.settleMs, SWEEP_LIMITS.minSettleMs, SWEEP_LIMITS.maxSettleMs)

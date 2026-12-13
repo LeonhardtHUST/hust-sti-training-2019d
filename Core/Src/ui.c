@@ -93,7 +93,7 @@ static float    s_bode_cutoff_hz;
 #define UI_BODE_X0        22U
 #define UI_BODE_X1        157U
 #define UI_BODE_Y0        20U
-#define UI_BODE_Y1        91U
+#define UI_BODE_Y1        79U
 #define UI_BODE_READ_X    0U
 #define UI_BODE_READ_Y    92U
 #define UI_BODE_SUMMARY_Y 104U
@@ -138,7 +138,7 @@ static void ui_clear_values(void)
  * @brief 显示一项电压（输入 V，屏幕 mV，整数）。
  * @param y     行坐标
  * @param label 定宽标签（形如 "CH1 VPP:"）
- * @param volts 电压；负值视为非法结果
+ * @param volts 电压；扫频保留方向
  */
 static void ui_show_mv(uint16_t y, const char *label, float volts)
 {
@@ -191,22 +191,22 @@ static void ui_show_gain(uint16_t y, float input_vpp, float output_vpp)
 /** @brief 相位文本：123.4 / ----；用于结果页和扫频进度页。 */
 static void ui_format_phase(float deg, char *buffer, size_t size)
 {
-    if (!(deg >= 0.0f)) {
+    if (!isfinite(deg) || fabsf(deg) > 180.0f) {
         (void)snprintf(buffer, size, "----");
         return;
     }
 
-    int deg10 = (int)((deg * 10.0f) + 0.5f);
+    int deg10 = (int)lroundf(fabsf(deg) * 10.0f);
     if (deg10 > 1800) {
         deg10 = 1800;
     }
-    (void)snprintf(buffer, size, "%d.%d", deg10 / 10, deg10 % 10);
+    (void)snprintf(buffer, size, "%s%d.%d", deg < 0.0f ? "-" : "", deg10 / 10, deg10 % 10);
 }
 
 /**
  * @brief 显示相位差（输入 deg，屏幕保留 1 位小数）。
  * @param y   行坐标
- * @param deg 相位差大小；负值视为非法结果
+ * @param deg 相位差大小；扫频保留方向
  */
 static void ui_show_phase(uint16_t y, float deg)
 {
@@ -230,9 +230,9 @@ static bool ui_bode_point_valid(const measurement_point_t *point)
 /** @brief 紧凑频率文本：999Hz / 1.23k / 12.3k / 100k，最长 5 字符。 */
 static void ui_bode_format_freq(uint32_t hz, char *buffer, size_t size)
 {
-    /* 屏幕只有 5 字符宽度；本工程扫频上限 100 kHz，这里只做防御性夹紧。 */
-    if (hz > 999999U) {
-        hz = 999999U;
+    if (hz == 1000000U) {
+        (void)snprintf(buffer, size, "1MHz");
+        return;
     }
 
     if (hz < 1000U) {
@@ -460,7 +460,7 @@ static void ui_bode_draw_readout(void)
               frequency, gain, fitted);
 }
 
-/** @brief 底部摘要：MID+12.3 FC1.00k N=61。 */
+/** @brief 底部摘要：1 kHz 增益、上限频率和点数。 */
 static void ui_bode_draw_summary(void)
 {
     char gain[16];
@@ -475,7 +475,7 @@ static void ui_bode_draw_summary(void)
     }
 
     char summary[64];
-    (void)snprintf(summary, sizeof(summary), "中%-5s 截%-5s 点%lu", gain,
+    (void)snprintf(summary, sizeof(summary), "1k:%-5s fH:%-5s N%lu", gain,
                    frequency, (unsigned long)s_bode_count);
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, YELLOW, BLACK);
@@ -501,11 +501,22 @@ static void ui_bode_render_all(void)
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
     lcd_print(&s_lcd, 0U, UI_BODE_Y0, "%+3d", (int)lroundf(s_bode_top_db));
-    lcd_print(&s_lcd, 0U, 56U, "%+3d",
+    lcd_print(&s_lcd, 0U, 44U, "%+3d",
               (int)lroundf(0.5f * (s_bode_top_db + s_bode_bottom_db)));
-    lcd_print(&s_lcd, 0U, 79U, "%+3d", (int)lroundf(s_bode_bottom_db));
+    lcd_print(&s_lcd, 0U, 68U, "%+3d", (int)lroundf(s_bode_bottom_db));
 
     ui_bode_draw_plot();
+    /* 两端标出实际扫频范围，跨过中频且空间足够时再标 1 kHz。 */
+    char left[16], right[16];
+    ui_bode_format_freq(s_bode_freq_hz[0], left, sizeof(left));
+    ui_bode_format_freq(s_bode_freq_hz[s_bode_count - 1U], right, sizeof(right));
+    lcd_set_font(&s_lcd, FONT_UI_MONO, LGRAY, BLACK);
+    lcd_print(&s_lcd, UI_BODE_X0, 80U, "%s", left);
+    lcd_print(&s_lcd, UI_BODE_X1 - 29U, 80U, "%5s", right);
+    const uint16_t mid_x = ui_bode_x_for_freq(1000U);
+    if (mid_x > UI_BODE_X0 + 40U && mid_x < UI_BODE_X1 - 40U) {
+        lcd_print(&s_lcd, mid_x - 6U, 80U, "1k");
+    }
     ui_bode_draw_readout();
     ui_bode_draw_summary();
 
@@ -904,7 +915,7 @@ void ui_show_sweep_progress(uint32_t done, uint32_t total, uint32_t freq_hz)
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),
               "增益   %5s dB", gain);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)),
-              "相位   %5s deg", phase);
+              "相位   %6s deg", phase);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
               "下限   %lu Hz", (unsigned long)config.f_min_hz);
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (6U * UI_VALUE_DY)),
@@ -947,7 +958,7 @@ void ui_show_sweep_summary(float mid_gain_db, float cutoff_hz, uint32_t count)
     char gain[16];
     ui_bode_format_gain(mid_gain_db, gain, sizeof(gain));
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "中频增益: %s dB", gain);
+              "1 kHz: %s dB", gain);
 
     if (isfinite(cutoff_hz) && (cutoff_hz > 0.0f)) {
         lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)),

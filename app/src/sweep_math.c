@@ -62,6 +62,35 @@ uint32_t sweep_frequency_at(uint32_t f_min_hz, uint32_t f_max_hz,
     return rounded;
 }
 
+uint32_t sweep_next_hz(uint32_t first, uint32_t last, uint32_t count,
+                       uint32_t index, uint32_t previous)
+{
+    if (!first || first >= last || count < 2u || count - 1u > last - first ||
+        index >= count) {
+        return 0u;
+    }
+    if (index == 0u) {
+        return first;
+    }
+    uint32_t upper = last - (count - 1u - index);
+    if (count >= 3u && first < SWEEP_MID_HZ && last > SWEEP_MID_HZ) {
+        const float position = logf((float)SWEEP_MID_HZ / first) /
+                               logf((float)last / first);
+        uint32_t k = (uint32_t)lroundf(position * (count - 1u));
+        if (k == 0u) k = 1u;
+        if (k >= count - 1u) k = count - 2u;
+        if (k > SWEEP_MID_HZ - first) k = SWEEP_MID_HZ - first;
+        if (count - 1u - k > last - SWEEP_MID_HZ) {
+            k = count - 1u - (last - SWEEP_MID_HZ);
+        }
+        if (index == k) return SWEEP_MID_HZ;
+        if (index < k) upper = SWEEP_MID_HZ - (k - index);
+    }
+    const uint32_t f = sweep_frequency_at(first, last, count, index);
+    if (f <= previous) return previous + 1u;
+    return f > upper ? upper : f;
+}
+
 float sweep_gain_db(float input_vpp, float output_vpp)
 {
     if (!isfinite(input_vpp) || !isfinite(output_vpp) ||
@@ -76,42 +105,89 @@ float sweep_gain_db(float input_vpp, float output_vpp)
     return isfinite(gain) ? gain : SWEEP_INVALID_RESULT;
 }
 
-float sweep_cutoff_hz(const sweep_gain_point_t *points, uint32_t count,
-                      float threshold_db)
+float sweep_gain_at(const sweep_gain_point_t *points, uint32_t count, uint32_t freq_hz)
 {
-    if ((points == NULL) || (count < 2u) || !isfinite(threshold_db)) {
+    if ((points == NULL) || (count == 0u) || (points[0].freq_hz == 0u) ||
+        (freq_hz < points[0].freq_hz) || (freq_hz > points[count - 1u].freq_hz)) {
         return SWEEP_INVALID_RESULT;
     }
 
-    if (points[0].gain_db < threshold_db) {
-        return (float)points[0].freq_hz;
+    float result = SWEEP_INVALID_RESULT;
+    for (uint32_t i = 0u; i < count; i++) {
+        const sweep_gain_point_t p = points[i];
+        if (!isfinite(p.gain_db) || (p.gain_db == SWEEP_INVALID_RESULT) ||
+            ((i > 0u) && (p.freq_hz < points[i - 1u].freq_hz))) {
+            return SWEEP_INVALID_RESULT;
+        }
+        if (p.freq_hz == freq_hz) {
+            result = p.gain_db;
+        } else if ((i > 0u) && (points[i - 1u].freq_hz < freq_hz) &&
+                   (freq_hz < p.freq_hz)) {
+            const sweep_gain_point_t prev = points[i - 1u];
+            const float t = logf((float)freq_hz / prev.freq_hz) /
+                            logf((float)p.freq_hz / prev.freq_hz);
+            result = prev.gain_db + t * (p.gain_db - prev.gain_db);
+        }
     }
+    return isfinite(result) ? result : SWEEP_INVALID_RESULT;
+}
 
+/* 从参考频率向外搜索。按升序遍历时，低端保留最后一个交点，高端取第一个。 */
+static void find_edges(const sweep_gain_point_t *points, uint32_t count,
+                       float threshold, float *low, float *high)
+{
     for (uint32_t i = 1u; i < count; i++) {
-        const float g0 = points[i - 1u].gain_db;
-        const float g1 = points[i].gain_db;
-        if (!isfinite(g0) || !isfinite(g1)) {
+        const sweep_gain_point_t a = points[i - 1u];
+        const sweep_gain_point_t b = points[i];
+        if (a.freq_hz == b.freq_hz) {
             continue;
         }
-        if ((g0 >= threshold_db) && (g1 < threshold_db)) {
-            const uint32_t f0 = points[i - 1u].freq_hz;
-            const uint32_t f1 = points[i].freq_hz;
-            if ((f0 == 0u) || (f1 == 0u) || (f1 <= f0) || (g0 == g1)) {
-                return (float)f1;
-            }
-
-            const float t = (threshold_db - g0) / (g1 - g0);
-            const float log_f = log10f((float)f0) +
-                                t * (log10f((float)f1) - log10f((float)f0));
-            const float value = powf(10.0f, log_f);
-            if (!isfinite(value) || (value < 0.0f)) {
-                return SWEEP_INVALID_RESULT;
-            }
-            return value;
+        if ((a.freq_hz < SWEEP_MID_HZ) && (a.gain_db <= threshold) &&
+            (b.gain_db > threshold)) {
+            const float t = (threshold - a.gain_db) / (b.gain_db - a.gain_db);
+            *low = a.freq_hz * powf((float)b.freq_hz / a.freq_hz, t);
+        } else if ((b.freq_hz > SWEEP_MID_HZ) && (b.gain_db <= threshold) &&
+                   (a.gain_db > threshold)) {
+            const float t = (threshold - b.gain_db) / (a.gain_db - b.gain_db);
+            *high = b.freq_hz * powf((float)a.freq_hz / b.freq_hz, t);
+            break;
         }
     }
+}
 
-    return 0.0f;
+void sweep_band_edges(const sweep_gain_point_t *points, uint32_t count,
+                      float *mid_db, float *low_hz, float *high_hz)
+{
+    const float mid = sweep_gain_at(points, count, SWEEP_MID_HZ);
+    float low = 0.0f;
+    float high = 0.0f;
+    if (mid != SWEEP_INVALID_RESULT) {
+        find_edges(points, count, mid - 3.0f, &low, &high);
+    }
+    if (mid_db != NULL) {
+        *mid_db = mid;
+    }
+    if (low_hz != NULL) {
+        *low_hz = low;
+    }
+    if (high_hz != NULL) {
+        *high_hz = high;
+    }
+}
+
+float sweep_cutoff_hz(const sweep_gain_point_t *points, uint32_t count,
+                      float threshold_db)
+{
+    const float mid = sweep_gain_at(points, count, SWEEP_MID_HZ);
+    if ((count < 2u) || !isfinite(threshold_db) || (mid == SWEEP_INVALID_RESULT)) {
+        return SWEEP_INVALID_RESULT;
+    }
+    float low = 0.0f;
+    float high = 0.0f;
+    if (mid > threshold_db) {
+        find_edges(points, count, threshold_db, &low, &high);
+    }
+    return high;
 }
 
 float sweep_input_resistance_ohm(float source_vpp, float input_vpp,

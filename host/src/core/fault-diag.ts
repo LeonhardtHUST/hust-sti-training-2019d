@@ -2,7 +2,7 @@
  * 2019D 被测放大器故障范式动态分析（TypeScript 版）。
  *
  * 与固件 app/src/fault_diag.c 使用同一套特征、模板区间和歧义合并规则：
- *   - 输入：1 kHz 的 Rin / Rout，以及 100 Hz–100 kHz 的扫频曲线；
+ *   - 输入：1 kHz 的 Rin / Rout，以及 覆盖 1 kHz 的扫频曲线；
  *   - 特征：中频增益、低频滚降、3 kHz→50 kHz 高频跌落、低/高端 -3 dB；
  *   - 模板：R1–R4 开路/短路、C1/C2/C3 开路、C2/C3 翻倍；
  *   - R2 开路与 R4 短路在现有端口上不可区分，返回 R2O_R4S；
@@ -11,6 +11,7 @@
  * 纯计算，不依赖 DOM / Node / Web Serial，浏览器与 node:test 共用。
  */
 
+import { analyzeSweep, gainAt } from './analysis/sweep.ts';
 import type { SweepPoint } from './types.ts';
 
 export const FAULT_CODES = [
@@ -179,96 +180,12 @@ function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
-function gainAt(points: readonly FaultPoint[], freqHz: number): number | null {
-  if (points.length === 0 || !finitePositive(freqHz)) {
-    return null;
-  }
-  if (points.length === 1) {
-    return Number.isFinite(points[0]!.gainDb) ? points[0]!.gainDb : null;
-  }
-  if (freqHz <= points[0]!.freqHz) {
-    return Number.isFinite(points[0]!.gainDb) ? points[0]!.gainDb : null;
-  }
-  const last = points[points.length - 1]!;
-  if (freqHz >= last.freqHz) {
-    return Number.isFinite(last.gainDb) ? last.gainDb : null;
-  }
-
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1]!;
-    const current = points[index]!;
-    if (current.freqHz <= previous.freqHz || freqHz > current.freqHz) {
-      continue;
-    }
-    if (!Number.isFinite(previous.gainDb) || !Number.isFinite(current.gainDb)) {
-      return null;
-    }
-    const t = Math.log10(freqHz / previous.freqHz) / Math.log10(current.freqHz / previous.freqHz);
-    const result = previous.gainDb + t * (current.gainDb - previous.gainDb);
-    return Number.isFinite(result) ? result : null;
-  }
-  return null;
-}
-
-/** 低端 -3 dB 交叉：从阈值以下首次回到阈值以上。 */
-function lowCutoffHz(points: readonly FaultPoint[], thresholdDb: number): number {
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1]!;
-    const current = points[index]!;
-    if (
-      !Number.isFinite(previous.gainDb) ||
-      !Number.isFinite(current.gainDb)
-    ) {
-      continue;
-    }
-    if (previous.gainDb < thresholdDb && current.gainDb >= thresholdDb) {
-      if (
-        previous.freqHz <= 0 ||
-        current.freqHz <= previous.freqHz ||
-        previous.gainDb === current.gainDb
-      ) {
-        return current.freqHz;
-      }
-      const t = (thresholdDb - previous.gainDb) / (current.gainDb - previous.gainDb);
-      const value = 10 ** (Math.log10(previous.freqHz) + t * (Math.log10(current.freqHz) - Math.log10(previous.freqHz)));
-      return Number.isFinite(value) ? value : 0;
-    }
-  }
-  return 0;
-}
-
-/** 高端 -3 dB 交叉：从阈值以上首次跌到阈值以下。 */
-function highCutoffHz(points: readonly FaultPoint[], thresholdDb: number): number {
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1]!;
-    const current = points[index]!;
-    if (
-      !Number.isFinite(previous.gainDb) ||
-      !Number.isFinite(current.gainDb)
-    ) {
-      continue;
-    }
-    if (previous.gainDb >= thresholdDb && current.gainDb < thresholdDb) {
-      if (
-        previous.freqHz <= 0 ||
-        current.freqHz <= previous.freqHz ||
-        previous.gainDb === current.gainDb
-      ) {
-        return current.freqHz;
-      }
-      const t = (thresholdDb - previous.gainDb) / (current.gainDb - previous.gainDb);
-      const value = 10 ** (Math.log10(previous.freqHz) + t * (Math.log10(current.freqHz) - Math.log10(previous.freqHz)));
-      return Number.isFinite(value) ? value : 0;
-    }
-  }
-  return 0;
-}
-
 /** 从 Rin/Rout 与扫频点提取特征；无有效扫频返回 null。 */
 export function extractFaultFeatures(input: FaultInput): FaultFeatures | null {
   const points: FaultPoint[] = input.points
     .map((point) => ({ freqHz: point.freqHz, gainDb: point.gainDb }))
-    .filter((point) => Number.isFinite(point.freqHz) && point.freqHz > 0);
+    .filter((point) => finitePositive(point.freqHz) && Number.isFinite(point.gainDb))
+    .sort((a, b) => a.freqHz - b.freqHz);
 
   const features: FaultFeatures = {
     rinOhm: finitePositive(input.rinOhm) ? input.rinOhm : 0,
@@ -293,46 +210,30 @@ export function extractFaultFeatures(input: FaultInput): FaultFeatures | null {
     return null;
   }
 
-  let mid = Number.NEGATIVE_INFINITY;
-  let low = 0;
-  let haveLow = false;
-  for (const point of points) {
-    if (!Number.isFinite(point.gainDb)) {
-      continue;
-    }
-    if (point.gainDb > mid) {
-      mid = point.gainDb;
-    }
-    if (!haveLow) {
-      low = point.gainDb;
-      haveLow = true;
-    }
-  }
-  if (!Number.isFinite(mid) || !haveLow) {
-    return null;
-  }
+  const { midGainDb: mid, lowCutoffHz, cutoffHz } = analyzeSweep(points);
+  if (!Number.isFinite(mid)) return null;
 
-  const fMin = points[0]!.freqHz;
+  // 低频故障模板按 100 Hz 标定，扩大扫频范围后不能直接使用首点。
+  const low = gainAt(points, 100);
   const fMax = points[points.length - 1]!.freqHz;
-  const ref = gainAt(points, 1000);
   const midRef = gainAt(points, 3000);
   const highProbe = fMax < 50000 ? fMax : 50000;
   const high = gainAt(points, highProbe);
 
   features.gainMidDb = mid;
-  features.gainLowDb = low;
-  features.gainRefDb = ref ?? low;
-  features.gainHighDb = high ?? features.gainRefDb;
-  features.lowShapeDb = mid - low;
-  features.hfDroopDb = (midRef ?? features.gainRefDb) - features.gainHighDb;
-  features.fLowHz = lowCutoffHz(points, mid - 3);
-  features.fHighHz = highCutoffHz(points, mid - 3);
+  features.gainLowDb = low ?? 0;
+  features.gainRefDb = mid;
+  features.lowShapeDb = low === null ? 0 : mid - low;
+  features.fLowHz = lowCutoffHz;
+  features.fHighHz = cutoffHz;
   features.validMask |= FAULT_VALID_GAIN;
-  if (fMin <= 150 && fMax >= 1000) {
+  if (low !== null) {
     features.validMask |= FAULT_VALID_LOW;
   }
-  if (fMax >= 20000) {
-    features.validMask |= FAULT_VALID_HIGH;
+  if (midRef !== null && high !== null) {
+    features.gainHighDb = high;
+    features.hfDroopDb = midRef - high;
+    if (fMax >= 20000) features.validMask |= FAULT_VALID_HIGH;
   }
   return features;
 }

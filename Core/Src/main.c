@@ -272,8 +272,8 @@ static bool app_diag_begin(void)
 
   app_diag_saved_config = measurement_sweep_config();
   const measurement_sweep_config_t fast = {
-      .f_min_hz = MEASUREMENT_SWEEP_F_MIN_HZ,
-      .f_max_hz = MEASUREMENT_SWEEP_F_MAX_HZ,
+      .f_min_hz = 100u,   /* 诊断沿用模板频段，避免 2 Hz 长帧占用 2 s 预算。 */
+      .f_max_hz = 100000u,
       .points = APP_DIAG_POINTS,
       .settle_ms = APP_DIAG_SETTLE_MS,
   };
@@ -467,7 +467,7 @@ int main(void)
   MX_USB_Device_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-  HAL_TIM_Base_Start(&htim6);
+  /* acq_start_period 在 ADC DMA 就绪后启动 TIM6。 */
   acq_init();
   uart_stream_init();
   ui_init();

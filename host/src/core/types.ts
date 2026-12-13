@@ -36,9 +36,9 @@ export type SweepResult = {
   /** 判定本次扫频结束时的本地时间（Date.now()，毫秒）。 */
   receivedAt: number;
   points: SweepPoint[];
-  /** 所有频点增益的最大值。 */
+  /** 1 kHz 增益，频段未覆盖时为 NaN。 */
   midGainDb: number;
-  /** 首次低于 midGainDb - 3 dB 的插值频率；未找到为 0。 */
+  /** 从 1 kHz 向高频首次达到 midGainDb - 3 dB 的插值频率；未找到为 0。 */
   cutoffHz: number;
 };
 

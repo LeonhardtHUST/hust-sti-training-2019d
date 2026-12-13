@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include "main.h"
 #include "acquisition.h"
+#include "sample_plan.h"
 
 /* CubeMX 把外设句柄定义在 main.c（非 static），main.h 里没有对应声明，
  * 用到的地方各自 extern。 */
@@ -13,7 +14,7 @@ extern ADC_HandleTypeDef hadc1;
 
 /*
  * 外设由 CubeMX 配置：
- *   - TIM6 TRGO 每 2.5 µs 触发一次（400 kHz）
+ *   - TIM6 TRGO 每 2.5 µs 触发一次（400 kHz，扫频时按频点改变 ARR）
  *   - ADC1 规则组序列 CH1 -> CH2，12 位，PA0/PA1 单端
  *   - DMA1_Channel1，ADC 请求 -> 内存，半字宽度，ACQ_TOTAL_SAMPLES 次传输
  */
@@ -54,14 +55,23 @@ void acq_reset(void)
 
 acq_status_t acq_start(void)
 {
+    return acq_start_period(SAMPLE_TIMER_HZ / ACQ_TRIGGER_RATE_HZ);
+}
+
+acq_status_t acq_start_period(uint32_t ticks)
+{
     /* 采集中，或上一帧已完成但还没被 acq_get_frame() 取走：都不允许重启，
      * 否则 DMA 会覆盖尚未处理的数据（与 acquisition.h 的接口约定一致）。 */
     if ((s_state == ACQ_STATE_BUSY) || (s_state == ACQ_STATE_DONE)) {
         return ACQ_BUSY;
     }
-    if (s_state == ACQ_STATE_ERROR) {
+    if (s_state == ACQ_STATE_ERROR || ticks < SAMPLE_MIN_TICKS || ticks > 65536u) {
         return ACQ_ERROR;
     }
+    /* ARR 无预装载。停表后重置计数，DMA 就绪后才允许第一个 TRGO。 */
+    TIM6->CR1 &= ~TIM_CR1_CEN;
+    TIM6->ARR = ticks - 1u;
+    TIM6->CNT = 0u;
     if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)s_buffer, ACQ_TOTAL_SAMPLES) != HAL_OK) {
         s_state = ACQ_STATE_ERROR;
         // Error_Handler(); // shall not call Error_Handler() in non-blocking function, just return error code
@@ -69,6 +79,7 @@ acq_status_t acq_start(void)
     }
 
     s_state = ACQ_STATE_BUSY;
+    TIM6->CR1 |= TIM_CR1_CEN;
     return ACQ_OK;
 }
 
@@ -113,6 +124,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
     if (hadc->Instance == ADC1) {
         if (s_state == ACQ_STATE_BUSY) {
+            TIM6->CR1 &= ~TIM_CR1_CEN;
             s_state = ACQ_STATE_DONE;
         }
     }

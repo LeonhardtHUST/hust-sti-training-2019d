@@ -1,70 +1,55 @@
-/**
- * 扫频曲线派生量：中频增益与 -3 dB 截止频率。
- *
- * 与固件 sweep_math.c 的 sweep_cutoff_hz() 对齐：
- *   - 中频增益取所有有限频点增益的最大值；
- *   - 阈值 = midGainDb - 3 dB；
- *   - 在按频率升序排列后，找第一个从 >= 阈值跌到 < 阈值的相邻区间；
- *   - 在该区间内按 log10(f) 线性插值；
- *   - 整条曲线没有下降交点时返回 0。
- */
-
-import type { SweepPoint } from '../types.ts';
+/** 扫频与诊断共用 1 kHz 增益，沿 log(f) 向两侧找最近的 −3 dB 交点。 */
+type GainPoint = { freqHz: number; gainDb: number };
 
 export type SweepAnalysis = {
+  /** 频段不覆盖 1 kHz 时为 NaN，界面显示不可用。 */
   midGainDb: number;
+  lowCutoffHz: number;
   cutoffHz: number;
 };
 
-export function analyzeSweep(points: SweepPoint[]): SweepAnalysis {
+const REFERENCE_HZ = 1000;
+
+/** 输入为频率升序的有效点，禁止在测量带宽外推算增益。 */
+export function gainAt(points: readonly GainPoint[], hz: number): number | null {
+  const index = points.findIndex((point) => point.freqHz >= hz);
+  if (index < 0) return null;
+  const right = points[index]!;
+  if (right.freqHz === hz) return right.gainDb;
+  if (index === 0) return null;
+  const left = points[index - 1]!;
+  const t = Math.log(hz / left.freqHz) / Math.log(right.freqHz / left.freqHz);
+  return left.gainDb + t * (right.gainDb - left.gainDb);
+}
+
+function cutoff(points: readonly GainPoint[], mid: number, direction: 1 | -1): number {
+  const threshold = mid - 3;
+  let inner = { freqHz: REFERENCE_HZ, gainDb: mid };
+  const start = direction === 1 ? 0 : points.length - 1;
+  for (let i = start; i >= 0 && i < points.length; i += direction) {
+    const outer = points[i]!;
+    if ((outer.freqHz - REFERENCE_HZ) * direction <= 0) continue;
+    if (outer.gainDb === threshold) return outer.freqHz;
+    if (outer.gainDb < threshold) {
+      const t = (threshold - inner.gainDb) / (outer.gainDb - inner.gainDb);
+      return inner.freqHz * (outer.freqHz / inner.freqHz) ** t;
+    }
+    inner = outer;
+  }
+  return 0;
+}
+
+export function analyzeSweep(points: readonly GainPoint[]): SweepAnalysis {
   const ordered = points
-    .filter(
-      (point) =>
-        Number.isFinite(point.freqHz) &&
-        point.freqHz > 0 &&
-        Number.isFinite(point.gainDb),
-    )
-    .slice()
-    .sort((left, right) => left.freqHz - right.freqHz);
-
-  if (ordered.length === 0) {
-    return { midGainDb: 0, cutoffHz: 0 };
+    .filter((p) => Number.isFinite(p.freqHz) && p.freqHz > 0 && Number.isFinite(p.gainDb))
+    .sort((a, b) => a.freqHz - b.freqHz);
+  const midGainDb = gainAt(ordered, REFERENCE_HZ);
+  if (midGainDb === null) {
+    return { midGainDb: Number.NaN, lowCutoffHz: 0, cutoffHz: 0 };
   }
-
-  let midGainDb = Number.NEGATIVE_INFINITY;
-  for (const point of ordered) {
-    if (point.gainDb > midGainDb) {
-      midGainDb = point.gainDb;
-    }
-  }
-  if (!Number.isFinite(midGainDb)) {
-    return { midGainDb: 0, cutoffHz: 0 };
-  }
-
-  const thresholdDb = midGainDb - 3;
-
-  for (let index = 1; index < ordered.length; index += 1) {
-    const previous = ordered[index - 1]!;
-    const current = ordered[index]!;
-
-    if (previous.gainDb >= thresholdDb && current.gainDb < thresholdDb) {
-      const f0 = previous.freqHz;
-      const f1 = current.freqHz;
-
-      if (f1 <= f0) {
-        return { midGainDb, cutoffHz: f1 };
-      }
-
-      const ratio = (thresholdDb - previous.gainDb) / (current.gainDb - previous.gainDb);
-      const logF = Math.log10(f0) + ratio * (Math.log10(f1) - Math.log10(f0));
-      const cutoffHz = 10 ** logF;
-
-      if (!Number.isFinite(cutoffHz) || cutoffHz < 0) {
-        return { midGainDb, cutoffHz: 0 };
-      }
-      return { midGainDb, cutoffHz };
-    }
-  }
-
-  return { midGainDb, cutoffHz: 0 };
+  return {
+    midGainDb,
+    lowCutoffHz: cutoff(ordered, midGainDb, -1),
+    cutoffHz: cutoff(ordered, midGainDb, 1),
+  };
 }

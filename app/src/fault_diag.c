@@ -85,111 +85,6 @@ static bool finite_positive(float value)
     return isfinite(value) && (value > 0.0f);
 }
 
-/** @brief 在升序频点上按 log10(f) 线性插值；越界取端点。 */
-static bool gain_at(const fault_diag_point_t *points, uint32_t count,
-                    float freq_hz, float *out)
-{
-    if ((points == NULL) || (count == 0u) || (out == NULL) ||
-        !finite_positive(freq_hz)) {
-        return false;
-    }
-    if (count == 1u) {
-        if (!isfinite(points[0].gain_db)) {
-            return false;
-        }
-        *out = points[0].gain_db;
-        return true;
-    }
-    if (freq_hz <= (float)points[0].freq_hz) {
-        if (!isfinite(points[0].gain_db)) {
-            return false;
-        }
-        *out = points[0].gain_db;
-        return true;
-    }
-    const uint32_t last = count - 1u;
-    if (freq_hz >= (float)points[last].freq_hz) {
-        if (!isfinite(points[last].gain_db)) {
-            return false;
-        }
-        *out = points[last].gain_db;
-        return true;
-    }
-
-    for (uint32_t i = 1u; i < count; i++) {
-        const float f0 = (float)points[i - 1u].freq_hz;
-        const float f1 = (float)points[i].freq_hz;
-        if ((f1 <= f0) || (freq_hz > f1)) {
-            continue;
-        }
-        if (!isfinite(points[i - 1u].gain_db) ||
-            !isfinite(points[i].gain_db)) {
-            return false;
-        }
-        const float t = log10f(freq_hz / f0) / log10f(f1 / f0);
-        *out = points[i - 1u].gain_db +
-               t * (points[i].gain_db - points[i - 1u].gain_db);
-        return isfinite(*out);
-    }
-    return false;
-}
-
-/** @brief 低端 -3 dB 交叉：从阈值以下首次回到阈值以上。 */
-static float low_cutoff_hz(const fault_diag_point_t *points, uint32_t count,
-                           float threshold_db)
-{
-    if ((points == NULL) || (count < 2u) || !isfinite(threshold_db)) {
-        return 0.0f;
-    }
-    for (uint32_t i = 1u; i < count; i++) {
-        const float g0 = points[i - 1u].gain_db;
-        const float g1 = points[i].gain_db;
-        if (!isfinite(g0) || !isfinite(g1)) {
-            continue;
-        }
-        if ((g0 < threshold_db) && (g1 >= threshold_db)) {
-            const float f0 = (float)points[i - 1u].freq_hz;
-            const float f1 = (float)points[i].freq_hz;
-            if ((f0 <= 0.0f) || (f1 <= f0) || (g0 == g1)) {
-                return f1;
-            }
-            const float t = (threshold_db - g0) / (g1 - g0);
-            const float value =
-                powf(10.0f, log10f(f0) + t * (log10f(f1) - log10f(f0)));
-            return isfinite(value) ? value : 0.0f;
-        }
-    }
-    return 0.0f;
-}
-
-/** @brief 高端 -3 dB 交叉：从阈值以上首次跌到阈值以下。 */
-static float high_cutoff_hz(const fault_diag_point_t *points, uint32_t count,
-                            float threshold_db)
-{
-    if ((points == NULL) || (count < 2u) || !isfinite(threshold_db)) {
-        return 0.0f;
-    }
-    for (uint32_t i = 1u; i < count; i++) {
-        const float g0 = points[i - 1u].gain_db;
-        const float g1 = points[i].gain_db;
-        if (!isfinite(g0) || !isfinite(g1)) {
-            continue;
-        }
-        if ((g0 >= threshold_db) && (g1 < threshold_db)) {
-            const float f0 = (float)points[i - 1u].freq_hz;
-            const float f1 = (float)points[i].freq_hz;
-            if ((f0 <= 0.0f) || (f1 <= f0) || (g0 == g1)) {
-                return f1;
-            }
-            const float t = (threshold_db - g0) / (g1 - g0);
-            const float value =
-                powf(10.0f, log10f(f0) + t * (log10f(f1) - log10f(f0)));
-            return isfinite(value) ? value : 0.0f;
-        }
-    }
-    return 0.0f;
-}
-
 bool fault_diag_extract(const fault_diag_input_t *input,
                         fault_diag_features_t *features)
 {
@@ -224,51 +119,32 @@ bool fault_diag_extract(const fault_diag_input_t *input,
         return false;
     }
 
-    float mid = -FLT_MAX;
-    float low = 0.0f;
-    bool have_low = false;
-    for (uint32_t i = 0u; i < count; i++) {
-        if (!isfinite(points[i].gain_db)) {
-            continue;
-        }
-        if (points[i].gain_db > mid) {
-            mid = points[i].gain_db;
-        }
-        if (!have_low) {
-            low = points[i].gain_db;
-            have_low = true;
-        }
-    }
-    if (!isfinite(mid) || !have_low) {
+    sweep_band_edges(points, count, &out.gain_mid_db, &out.f_low_hz, &out.f_high_hz);
+    if (out.gain_mid_db == SWEEP_INVALID_RESULT) {
         *features = out;
         return false;
     }
-
-    const float f_min = (float)points[0].freq_hz;
-    const float f_max = (float)points[count - 1u].freq_hz;
-    float ref = 0.0f;
-    float high = 0.0f;
-    float mid_ref = 0.0f;
-    const bool have_ref = gain_at(points, count, 1000.0f, &ref);
-    const bool have_mid_ref = gain_at(points, count, 3000.0f, &mid_ref);
-    const float high_probe = (f_max < 50000.0f) ? f_max : 50000.0f;
-    const bool have_high = gain_at(points, count, high_probe, &high);
-
-    out.gain_mid_db = mid;
-    out.gain_low_db = low;
-    out.gain_ref_db = have_ref ? ref : low;
-    out.gain_high_db = have_high ? high : out.gain_ref_db;
-    out.low_shape_db = mid - low;
-    out.hf_droop_db = (have_mid_ref ? mid_ref : out.gain_ref_db) -
-                      out.gain_high_db;
-    out.f_low_hz = low_cutoff_hz(points, count, mid - 3.0f);
-    out.f_high_hz = high_cutoff_hz(points, count, mid - 3.0f);
+    out.gain_ref_db = out.gain_mid_db;
     out.valid_mask |= FAULT_VALID_GAIN;
-    if ((f_min <= 150.0f) && (f_max >= 1000.0f)) {
+
+    /* 扩展到 2 Hz 后仍按模板的 100 Hz 测点计算滚降。 */
+    const float low = sweep_gain_at(points, count, 100u);
+    if (low != SWEEP_INVALID_RESULT) {
+        out.gain_low_db = low;
+        out.low_shape_db = out.gain_mid_db - low;
         out.valid_mask |= FAULT_VALID_LOW;
     }
-    if (f_max >= 20000.0f) {
-        out.valid_mask |= FAULT_VALID_HIGH;
+
+    const uint32_t f_max = points[count - 1u].freq_hz;
+    const uint32_t high_probe = (f_max < 50000u) ? f_max : 50000u;
+    const float high = sweep_gain_at(points, count, high_probe);
+    const float mid_ref = sweep_gain_at(points, count, 3000u);
+    if ((mid_ref != SWEEP_INVALID_RESULT) && (high != SWEEP_INVALID_RESULT)) {
+        out.gain_high_db = high;
+        out.hf_droop_db = mid_ref - high;
+        if (f_max >= 20000u) {
+            out.valid_mask |= FAULT_VALID_HIGH;
+        }
     }
 
     *features = out;

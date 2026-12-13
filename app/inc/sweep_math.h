@@ -22,6 +22,9 @@ extern "C" {
 /** @brief 输出为 0 时的增益下限，避免 log10(0) 产生 -inf。 */
 #define SWEEP_GAIN_FLOOR_DB  (-120.0f)
 
+/** @brief 课件第 15 页规定的中频增益参考频率。 */
+#define SWEEP_MID_HZ 1000u
+
 /** @brief 一个频点的幅度/增益结果。 */
 typedef struct {
     uint32_t freq_hz;
@@ -42,6 +45,11 @@ uint32_t sweep_point_count(uint32_t f_min_hz, uint32_t f_max_hz,
 uint32_t sweep_frequency_at(uint32_t f_min_hz, uint32_t f_max_hz,
                             uint32_t count, uint32_t index);
 
+/** 整数 Hz 严格递增，跨越 1 kHz 且有内点时保留中频实测点。 */
+uint32_t sweep_next_hz(uint32_t first, uint32_t last, uint32_t count,
+                       uint32_t index, uint32_t previous);
+
+
 /**
  * @brief 计算增益：20 × log10(output_vpp / input_vpp)。
  * @return 增益 dB；输入非法返回 SWEEP_INVALID_RESULT；输出为 0 返回下限
@@ -49,7 +57,20 @@ uint32_t sweep_frequency_at(uint32_t f_min_hz, uint32_t f_max_hz,
 float sweep_gain_db(float input_vpp, float output_vpp);
 
 /**
- * @brief 在幅频数据中查找首次低于阈值的频点，并在相邻两点间按 log10(f) 插值。
+ * @brief 在升序频点间按 log10(f) 插值。范围外或数据无效时返回 SWEEP_INVALID_RESULT。
+ */
+float sweep_gain_at(const sweep_gain_point_t *points, uint32_t count, uint32_t freq_hz);
+
+/**
+ * @brief 提取 1 kHz 增益及其两侧最近的 -3 dB 截止频率。
+ * @note  中频未覆盖时 mid_db 为 SWEEP_INVALID_RESULT。未找到交点的频率为 0。
+ *        可传 NULL 忽略任一输出。
+ */
+void sweep_band_edges(const sweep_gain_point_t *points, uint32_t count,
+                      float *mid_db, float *low_hz, float *high_hz);
+
+/**
+ * @brief 从 1 kHz 向高频查找首次下降至阈值的频点，按 log10(f) 插值。
  * @param[in] points      按频率升序排列的频点
  * @param[in] count       点数
  * @param[in] threshold_db 阈值，例如中频增益 - 3.0f

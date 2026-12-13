@@ -4,7 +4,7 @@
  *
  * 全部在主循环内非阻塞推进。每个状态都有截止时间，单频点采集超时会进入
  * ERROR 并保留已完成的结果。DDS 寄存器细节在 dds.c，采集在 acquisition.c，
- * 幅度/相位算法在 signal_analysis.c，三板切换在 board_control.c。
+ * 单音拟合在 tone_fit.c，三板切换在 board_control.c。
  */
 
 #include <math.h>
@@ -18,12 +18,14 @@
 #include "measurement.h"
 #include "signal_analysis.h"
 #include "sweep_math.h"
+#include "sample_plan.h"
+#include "tone_fit.h"
 
 /** @brief 默认扫频参数；measurement_init() 会恢复这组值。 */
 static const measurement_sweep_config_t s_default_sweep_config = {
     .f_min_hz = MEASUREMENT_F_MIN_HZ,
     .f_max_hz = MEASUREMENT_F_MAX_HZ,
-    .points = 61u, /* 100 Hz–100 kHz、20 点/十倍频程 */
+    .points = MEASUREMENT_DEFAULT_POINTS, /* 2 Hz–1 MHz，含 1 kHz */
     .settle_ms = MEASUREMENT_SETTLE_MS,
 };
 
@@ -42,6 +44,8 @@ static uint32_t s_current_freq_hz;
 static uint32_t s_state_deadline_ms;
 static float    s_mid_gain_db;
 static float    s_cutoff_hz;
+static float    s_low_hz;
+static uint32_t s_ticks;
 static float    s_vin_open;
 static float    s_vin_loaded;
 static float    s_vout_open;
@@ -58,17 +62,24 @@ static bool deadline_expired(uint32_t now_ms)
 /** @brief 扫频参数是否落在固件允许的采集窗口内。 */
 static bool sweep_config_valid(const measurement_sweep_config_t *config)
 {
-    return (config != NULL) &&
-           (config->f_min_hz >= MEASUREMENT_SWEEP_F_MIN_HZ) &&
-           (config->f_max_hz <= MEASUREMENT_SWEEP_F_MAX_HZ) &&
-           (config->f_min_hz < config->f_max_hz) &&
-           (config->points >= MEASUREMENT_SWEEP_POINTS_MIN) &&
-           (config->points <= MEASUREMENT_MAX_POINTS) &&
-           (config->settle_ms >= MEASUREMENT_SWEEP_SETTLE_MIN_MS) &&
-           (config->settle_ms <= MEASUREMENT_SWEEP_SETTLE_MAX_MS) &&
-           ((config->points *
-             (config->settle_ms + MEASUREMENT_SWEEP_POINT_OVERHEAD_MS)) <=
-            MEASUREMENT_SWEEP_MAX_MS);
+    if (config == NULL || config->f_min_hz < MEASUREMENT_SWEEP_F_MIN_HZ ||
+        config->f_max_hz > MEASUREMENT_SWEEP_F_MAX_HZ ||
+        config->f_min_hz >= config->f_max_hz ||
+        config->points < MEASUREMENT_SWEEP_POINTS_MIN ||
+        config->points > MEASUREMENT_MAX_POINTS ||
+        config->points > config->f_max_hz - config->f_min_hz + 1u ||
+        config->settle_ms < MEASUREMENT_SWEEP_SETTLE_MIN_MS ||
+        config->settle_ms > MEASUREMENT_SWEEP_SETTLE_MAX_MS) {
+        return false;
+    }
+    uint32_t duration = config->points *
+        (config->settle_ms + MEASUREMENT_SWEEP_POINT_OVERHEAD_MS);
+    uint32_t f = 0u;
+    for (uint32_t i = 0; i < config->points; ++i) {
+        f = sweep_next_hz(config->f_min_hz, config->f_max_hz, config->points, i, f);
+        duration += (2000u + f - 1u) / f;
+    }
+    return duration <= MEASUREMENT_SWEEP_MAX_MS;
 }
 
 static void enter_state(measurement_state_t state, uint32_t timeout_ms)
@@ -109,21 +120,11 @@ static void finish_sweep(void)
         return;
     }
 
-    float max_gain = SWEEP_INVALID_RESULT;
     for (uint32_t i = 0u; i < s_count; i++) {
         s_gain_points[i].freq_hz = s_points[i].freq_hz;
         s_gain_points[i].gain_db = s_points[i].gain_db;
-        if (isfinite(s_points[i].gain_db) && (s_points[i].gain_db > max_gain)) {
-            max_gain = s_points[i].gain_db;
-        }
     }
-    if (!isfinite(max_gain)) {
-        fail(MEASUREMENT_ERROR_SIGNAL);
-        return;
-    }
-
-    s_mid_gain_db = max_gain;
-    s_cutoff_hz = sweep_cutoff_hz(s_gain_points, s_count, max_gain - 3.0f);
+    sweep_band_edges(s_gain_points, s_count, &s_mid_gain_db, &s_low_hz, &s_cutoff_hz);
     s_state = MEASUREMENT_REPORT;
 }
 
@@ -141,7 +142,7 @@ void measurement_init(void)
     s_current_freq_hz = 0u;
     s_state_deadline_ms = 0u;
     s_mid_gain_db = SWEEP_INVALID_RESULT;
-    s_cutoff_hz = 0.0f;
+    s_low_hz = s_cutoff_hz = 0.0f;
     s_vin_open = 0.0f;
     s_vin_loaded = 0.0f;
     s_vout_open = 0.0f;
@@ -234,7 +235,7 @@ static bool start_mode(measurement_mode_t mode, bool continuous)
     s_step = 0u;
     s_current_freq_hz = 0u;
     s_mid_gain_db = SWEEP_INVALID_RESULT;
-    s_cutoff_hz = 0.0f;
+    s_low_hz = s_cutoff_hz = 0.0f;
     s_vin_open = 0.0f;
     s_vin_loaded = 0.0f;
     s_vout_open = 0.0f;
@@ -287,7 +288,7 @@ void measurement_ack(void)
         s_index = 0u;
         s_error = MEASUREMENT_ERROR_NONE;
         s_mid_gain_db = SWEEP_INVALID_RESULT;
-        s_cutoff_hz = 0.0f;
+        s_low_hz = s_cutoff_hz = 0.0f;
         enter_state(MEASUREMENT_SET_FREQ, 0u);
         return;
     }
@@ -311,9 +312,9 @@ void measurement_poll(void)
     switch (s_state) {
     case MEASUREMENT_SET_FREQ:
         if (s_mode == MEASUREMENT_MODE_SWEEP) {
-            s_current_freq_hz = sweep_frequency_at(s_run_sweep_config.f_min_hz,
+            s_current_freq_hz = sweep_next_hz(s_run_sweep_config.f_min_hz,
                                                    s_run_sweep_config.f_max_hz,
-                                                   s_target_count, s_index);
+                                                   s_target_count, s_index, s_current_freq_hz);
         } else {
             s_current_freq_hz = MEASUREMENT_RESISTANCE_FREQ_HZ;
         }
@@ -335,9 +336,11 @@ void measurement_poll(void)
         if (!deadline_expired(now_ms)) {
             break;
         }
-        switch (acq_start()) {
+        s_ticks = sample_period_ticks(s_current_freq_hz);
+        switch (acq_start_period(s_ticks)) {
         case ACQ_OK:
-            enter_state(MEASUREMENT_ACQUIRE, MEASUREMENT_ACQUIRE_TIMEOUT_MS);
+            enter_state(MEASUREMENT_ACQUIRE, MEASUREMENT_ACQUIRE_TIMEOUT_MS +
+                        (2000u + s_current_freq_hz - 1u) / s_current_freq_hz);
             break;
         case ACQ_BUSY:
             /* 上一帧还没取走；短暂等待后重试。 */
@@ -358,10 +361,14 @@ void measurement_poll(void)
                 break;
             }
 
-            sa_result_t result;
-            sa_channels_analyse(&frame, &result);
-            const float ch1_raw = result.channel[0].vpp;
-            const float ch2_raw = result.channel[1].vpp;
+            float codes1, codes2, phase;
+            if (!tone_fit(frame.ch1, frame.ch2, frame.count, dds_programmed_hz(),
+                          (float)SAMPLE_TIMER_HZ / (float)s_ticks, &codes1, &codes2, &phase)) {
+                fail(MEASUREMENT_ERROR_SIGNAL);
+                break;
+            }
+            const float ch1_raw = codes1 * SA_VOLTS_PER_COUNT;
+            const float ch2_raw = codes2 * SA_VOLTS_PER_COUNT;
 
             if (s_mode == MEASUREMENT_MODE_SWEEP) {
                 /* 扫频点上报 DUT 端电压：ADC 读数除以各自通道增益。 */
@@ -384,7 +391,7 @@ void measurement_poll(void)
                 point->input_vpp = input_vpp;
                 point->output_vpp = output_vpp;
                 point->gain_db = gain_db;
-                point->phase_deg = result.phase_deg;
+                point->phase_deg = phase;
                 s_count++;
                 s_index++;
 
@@ -524,4 +531,9 @@ bool measurement_is_active(void)
 bool measurement_continuous(void)
 {
     return s_continuous;
+}
+
+float measurement_low_cutoff_hz(void)
+{
+    return (s_mode == MEASUREMENT_MODE_SWEEP) ? s_low_hz : 0.0f;
 }

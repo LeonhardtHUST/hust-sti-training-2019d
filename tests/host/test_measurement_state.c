@@ -7,7 +7,7 @@
  *   gcc -std=c11 -Wall -Wextra -Werror \
  *       -I tests/host/stub -I Core/Inc -I app/inc \
  *       tests/host/test_measurement_state.c Core/Src/measurement.c \
- *       app/src/sweep_math.c -lm -o measurement_test
+ *       app/src/sweep_math.c app/src/sample_plan.c -lm -o measurement_test
  *
  * board_control.c 依赖 HAL，这里用本文件内的 stub 代替，只记录逻辑状态。
  */
@@ -19,10 +19,12 @@
 #include <stdio.h>
 
 #include "acquisition.h"
+#include "tone_fit.h"
+#include "sample_plan.h"
 #include "board_control.h"
+#include "dds.h"
 #include "measurement.h"
 #include "signal_analysis.h"
-#include "dds.h"
 #include "sweep_math.h"
 
 /* ---- 三板控制 stub：记录 FE 串入 / BE 负载状态 ---- */
@@ -99,10 +101,12 @@ void acq_reset(void)
     s_acq_running = false;
 }
 
-acq_status_t acq_start(void)
+float dds_programmed_hz(void) { return 1000.0f; }
+
+acq_status_t acq_start_period(uint32_t ticks)
 {
     s_acq_running = true;
-    s_done_at_ms = s_tick_ms + 5u;
+    s_done_at_ms = s_tick_ms + (800u * ticks + 33999u) / 34000u;
     return ACQ_OK;
 }
 
@@ -127,13 +131,10 @@ acq_status_t acq_get_frame(acq_frame_t *frame)
     return ACQ_OK;
 }
 
-void sa_channels_analyse(const acq_frame_t *frame, sa_result_t *result)
+bool tone_fit(const uint16_t *x, const uint16_t *y, uint32_t count,
+              float freq, float rate, float *vx, float *vy, float *phase)
 {
-    (void)frame;
-    if (result == NULL) {
-        return;
-    }
-
+    (void)x; (void)y; (void)count; (void)freq; (void)rate;
     if (s_fe_series) {
         s_acquire_saw_fe_series = true;
     }
@@ -158,11 +159,10 @@ void sa_channels_analyse(const acq_frame_t *frame, sa_result_t *result)
         break;
     }
 
-    result->channel[0].vpp = ch1_vpp;
-    result->channel[0].dc_offset = 1.65f;
-    result->channel[1].vpp = ch2_vpp;
-    result->channel[1].dc_offset = 1.65f;
-    result->phase_deg = 0.0f;
+    *vx = ch1_vpp / SA_VOLTS_PER_COUNT;
+    *vy = ch2_vpp / SA_VOLTS_PER_COUNT;
+    *phase = -35.0f;
+    return true;
 }
 
 static void expect_true(const char *label, bool condition)
@@ -228,17 +228,34 @@ static void reset_fixture(void)
 static void test_full_sweep(void)
 {
     reset_fixture();
+    measurement_sweep_config_t config = measurement_sweep_config();
+    config.settle_ms = 4u;
+    expect_true("reject short settling", !measurement_set_sweep_config(&config));
+    config.settle_ms = 200u;
+    expect_true("reject duration over budget", !measurement_set_sweep_config(&config));
+    config.settle_ms = 5u;
+    config.f_max_hz = 50u;
+    expect_true("reject duplicate Hz", !measurement_set_sweep_config(&config));
     expect_true("start full sweep", measurement_start());
     expect_true("mode is SWEEP", measurement_mode() == MEASUREMENT_MODE_SWEEP);
-    expect_true("target is 61 points", measurement_target_count() == 61u);
+    expect_true("target is 101 points", measurement_target_count() == 101u);
     expect_true("state active after start", measurement_is_active());
     expect_true("sweep reaches REPORT", poll_until_report(1000u));
     expect_true("state is REPORT", measurement_state() == MEASUREMENT_REPORT);
-    expect_true("all 61 points stored", measurement_point_count() == 61u);
-    expect_true("first point 100 Hz",
-                measurement_points()[0].freq_hz == 100u);
-    expect_true("last point 100 kHz",
-                measurement_points()[60].freq_hz == 100000u);
+    expect_true("all 101 points stored", measurement_point_count() == 101u);
+    expect_true("first point 2 Hz",
+                measurement_points()[0].freq_hz == 2u);
+    expect_true("last point 1 MHz",
+                measurement_points()[100].freq_hz == 1000000u);
+    bool found_mid = false;
+    bool increasing = true;
+    for (uint32_t i = 1; i < measurement_point_count(); ++i) {
+        const uint32_t f = measurement_points()[i].freq_hz;
+        found_mid |= f == 1000u;
+        increasing &= f > measurement_points()[i - 1u].freq_hz;
+    }
+    expect_true("strictly increasing, includes 1 kHz", increasing && found_mid);
+    expect_true("signed phase", measurement_points()[0].phase_deg == -35.0f);
     expect_true("channel gain removed from input Vpp",
                 fabsf(measurement_points()[0].input_vpp - 1.0f) < 1.0e-4f);
     expect_true("channel gain removed from output Vpp",
@@ -253,7 +270,7 @@ static void test_full_sweep(void)
 
     measurement_ack();
     expect_true("ack returns IDLE", measurement_state() == MEASUREMENT_IDLE);
-    expect_true("points survive ack", measurement_point_count() == 61u);
+    expect_true("points survive ack", measurement_point_count() == 101u);
 }
 
 static void test_abort(void)
@@ -288,7 +305,7 @@ static void test_acquire_timeout(void)
     reset_fixture();
     s_never_done = true;
     expect_true("start timeout case", measurement_start());
-    expect_true("acquire timeout reaches ERROR", poll_until_error(100u));
+    expect_true("acquire timeout reaches ERROR", poll_until_error(200u));
     expect_true("timeout error code",
                 measurement_error() == MEASUREMENT_ERROR_TIMEOUT);
     measurement_ack();
@@ -299,7 +316,7 @@ static void test_signal_missing(void)
     reset_fixture();
     s_input_vpp = 0.0f;
     expect_true("start missing-signal case", measurement_start());
-    expect_true("missing signal reaches ERROR", poll_until_error(100u));
+    expect_true("missing signal reaches ERROR", poll_until_error(200u));
     expect_true("signal error code",
                 measurement_error() == MEASUREMENT_ERROR_SIGNAL);
     measurement_ack();
@@ -385,7 +402,7 @@ static void test_resistance_invalid(void)
     /* 带载幅度不小于开路幅度，比值没有物理意义，应报 SIGNAL。 */
     s_rin_loaded_vpp = s_rin_open_vpp;
     expect_true("start invalid RIN", measurement_start_mode(MEASUREMENT_MODE_RIN));
-    expect_true("invalid RIN reaches ERROR", poll_until_error(100u));
+    expect_true("invalid RIN reaches ERROR", poll_until_error(200u));
     expect_true("invalid RIN error code",
                 measurement_error() == MEASUREMENT_ERROR_SIGNAL);
     expect_true("invalid RIN leaves FE bypass", !board_control_fe_series());
@@ -397,7 +414,7 @@ static void test_resistance_invalid(void)
     reset_fixture();
     s_rout_loaded_vpp = 0.0f;
     expect_true("start invalid ROUT", measurement_start_mode(MEASUREMENT_MODE_ROUT));
-    expect_true("invalid ROUT reaches ERROR", poll_until_error(100u));
+    expect_true("invalid ROUT reaches ERROR", poll_until_error(200u));
     expect_true("invalid ROUT error code",
                 measurement_error() == MEASUREMENT_ERROR_SIGNAL);
     expect_true("invalid ROUT leaves BE open", !board_control_be_load());

@@ -18,23 +18,23 @@ extern "C" {
 
 #define MEASUREMENT_MAX_POINTS          128u
 /** @brief 默认扫频参数；上位机可用 W 命令覆盖。 */
-#define MEASUREMENT_F_MIN_HZ            100u
-#define MEASUREMENT_F_MAX_HZ            100000u
-#define MEASUREMENT_POINTS_PER_DECADE   20u
+#define MEASUREMENT_F_MIN_HZ            2u
+#define MEASUREMENT_F_MAX_HZ            1000000u
+#define MEASUREMENT_DEFAULT_POINTS      101u
 #define MEASUREMENT_SETTLE_MS           10u
 #define MEASUREMENT_ACQUIRE_TIMEOUT_MS  50u
 
 /*
- * 运行时可配置扫频参数的边界。下限沿用现有 100 Hz 采集窗口的验证范围，
+ * 运行时可配置扫频参数的边界。低频按两周期延长采样窗口，
  * 上限受 MEASUREMENT_MAX_POINTS 与单点采集时间约束；上位机 UI 必须与
  * host/src/core/sweep-config.ts 的常量保持一致。
  */
-#define MEASUREMENT_SWEEP_F_MIN_HZ      100u
-#define MEASUREMENT_SWEEP_F_MAX_HZ      100000u
+#define MEASUREMENT_SWEEP_F_MIN_HZ      MEASUREMENT_F_MIN_HZ
+#define MEASUREMENT_SWEEP_F_MAX_HZ      MEASUREMENT_F_MAX_HZ
 #define MEASUREMENT_SWEEP_POINTS_MIN    2u
-#define MEASUREMENT_SWEEP_SETTLE_MIN_MS 1u
+#define MEASUREMENT_SWEEP_SETTLE_MIN_MS 5u
 #define MEASUREMENT_SWEEP_SETTLE_MAX_MS 200u
-/* 单频点固定开销（DDS 写频 + 800 点采集 + 分析）的估算，只用于总时长上限。 */
+/* 单频点固定开销（DDS 写频 + 高速采集 + 分析）的估算，只用于总时长上限。 */
 #define MEASUREMENT_SWEEP_POINT_OVERHEAD_MS 25u
 #define MEASUREMENT_SWEEP_MAX_MS        20000u
 #define MEASUREMENT_DDS_ASF             1023u
@@ -71,7 +71,7 @@ typedef struct {
     float    input_vpp;  /*!< 输入端峰峰值，单位 V */
     float    output_vpp; /*!< 输出端峰峰值，单位 V */
     float    gain_db;    /*!< 20 × log10(output / input)，单位 dB */
-    float    phase_deg;  /*!< 相位差大小，单位度 */
+    float    phase_deg;  /*!< 输出相对输入的有符号相位差，单位度 */
 } measurement_point_t;
 
 /** @brief 测量状态机状态，迁移关系见 docs/software5.md 第 4 节。 */
@@ -186,11 +186,13 @@ uint32_t measurement_target_count(void);
 /** @brief 当前正在测量的频点；未启动时为 0。 */
 uint32_t measurement_current_freq_hz(void);
 
-/** @brief 本次扫频的中频增益（取所有频点最大值）；非 SWEEP 模式或无效时为负的大量级。 */
+/** @brief 本次扫频的中频增益（1 kHz，必要时按对数频率插值）；非 SWEEP 模式或无效时为负的大量级。 */
 float measurement_mid_gain_db(void);
 
 /** @brief 由曲线求得的 -3 dB 上限截止频率；非 SWEEP 模式或未找到时为 0。 */
 float measurement_cutoff_hz(void);
+/** 下限截止频率，未找到时为 0。 */
+float measurement_low_cutoff_hz(void);
 
 /** @brief 最近一次 RIN 结果（Ω）；未测或无效返回 0。 */
 float measurement_input_resistance_ohm(void);

@@ -15,6 +15,11 @@ echo "== test_signal_analysis =="
     -lm -o "$BUILD/test_signal_analysis"
 "$BUILD/test_signal_analysis"
 
+echo "== test_tone_fit =="
+"$CC" $CFLAGS "$ROOT/tests/host/test_tone_fit.c" "$ROOT/app/src/tone_fit.c" \
+    "$ROOT/app/src/sample_plan.c" -lm -o "$BUILD/test_tone_fit"
+"$BUILD/test_tone_fit"
+
 echo "== test_dds =="
 "$CC" $CFLAGS "$ROOT/tests/host/test_dds.c" "$ROOT/Core/Src/dds.c" \
     -lm -o "$BUILD/test_dds"
@@ -29,7 +34,7 @@ echo "== test_measurement_state =="
 "$CC" -std=c11 -Wall -Wextra -Werror \
     -I"$ROOT/tests/host/stub" -I"$ROOT/Core/Inc" -I"$ROOT/app/inc" \
     "$ROOT/tests/host/test_measurement_state.c" "$ROOT/Core/Src/measurement.c" \
-    "$ROOT/app/src/sweep_math.c" -lm -o "$BUILD/test_measurement_state"
+    "$ROOT/app/src/sweep_math.c" "$ROOT/app/src/sample_plan.c" -lm -o "$BUILD/test_measurement_state"
 "$BUILD/test_measurement_state"
 
 echo "== test_host_link =="
@@ -56,7 +61,7 @@ echo "== test_ui_render =="
 
 echo "== test_fault_diag =="
 "$CC" $CFLAGS "$ROOT/tests/host/test_fault_diag.c" "$ROOT/app/src/fault_diag.c" \
-    -lm -o "$BUILD/test_fault_diag"
+    "$ROOT/app/src/sweep_math.c" -lm -o "$BUILD/test_fault_diag"
 "$BUILD/test_fault_diag"
 
 echo "all host tests passed"

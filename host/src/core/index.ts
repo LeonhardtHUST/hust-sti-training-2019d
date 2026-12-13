@@ -45,6 +45,7 @@ export {
   clickTestCommand,
   doubleClickCommand,
   estimateSweepMs,
+  sweepFrequencies,
   matchSweepPreset,
   sweepConfigCommand,
   validateSweepConfig,

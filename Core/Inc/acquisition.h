@@ -61,6 +61,9 @@ void acq_init(void);
  */
 acq_status_t acq_start(void);
 
+/** TIM6 计数周期可变的单音测量。下一次 acq_start 恢复 400 kHz。 */
+acq_status_t acq_start_period(uint32_t ticks);
+
 /**
  * @brief 查询当前帧是否采集完成。
  */

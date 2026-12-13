@@ -117,14 +117,16 @@ test('analyzeSweep: 频点乱序也按频率升序找交点', () => {
 });
 
 test('analyzeSweep: 无下降交点返回 0', () => {
-  assert.deepEqual(analyzeSweep([]), { midGainDb: 0, cutoffHz: 0 });
+  assert.deepEqual(analyzeSweep([]), { midGainDb: Number.NaN, lowCutoffHz: 0, cutoffHz: 0 });
   assert.deepEqual(analyzeSweep([sweepPoint(1000, 6)]), {
     midGainDb: 6,
+    lowCutoffHz: 0,
     cutoffHz: 0,
   });
-  // 最大值 0，阈值 -3；所有点都在阈值以上，没有下降交点。
+  // 1 kHz 为 −1，阈值 −4；所有点都在阈值以上，没有下降交点。
   assert.deepEqual(analyzeSweep([sweepPoint(100, 0), sweepPoint(1000, -1)]), {
-    midGainDb: 0,
+    midGainDb: -1,
+    lowCutoffHz: 0,
     cutoffHz: 0,
   });
 });
@@ -140,4 +142,19 @@ test('analyzeSweep: 忽略非法频率与增益', () => {
 
   assert.equal(result.midGainDb, 6);
   assert.ok(Math.abs(result.cutoffHz - 10 ** 3.5) < 1e-9);
+});
+
+test('1 kHz 左右分别取最近交点，忽略低频侧额外峰值', () => {
+  const result = analyzeSweep([
+    sweepPoint(10, 48), sweepPoint(100, 30), sweepPoint(500, 37),
+    sweepPoint(1000, 40), sweepPoint(10000, 37), sweepPoint(100000, 20),
+  ]);
+  assert.deepEqual(result, { midGainDb: 40, lowCutoffHz: 500, cutoffHz: 10000 });
+});
+
+test('缺少 1 kHz 频点时对数插值，不外推', () => {
+  const result = analyzeSweep([sweepPoint(500, 10), sweepPoint(2000, 20)]);
+  assert.equal(result.midGainDb, 15);
+  assert.ok(Math.abs(result.lowCutoffHz - 1000 * 0.5 ** 0.6) < 1e-6);
+  assert.ok(Number.isNaN(analyzeSweep([sweepPoint(2000, 20)]).midGainDb));
 });

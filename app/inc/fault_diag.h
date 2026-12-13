@@ -19,6 +19,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "sweep_math.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -66,10 +68,7 @@ enum {
 };
 
 /** @brief 扫频点：频率与增益。 */
-typedef struct {
-    uint32_t freq_hz;
-    float    gain_db;
-} fault_diag_point_t;
+typedef sweep_gain_point_t fault_diag_point_t;
 
 /** @brief 一次诊断的原始输入。 */
 typedef struct {
@@ -83,14 +82,14 @@ typedef struct {
 typedef struct {
     float rin_ohm;
     float rout_ohm;
-    float gain_mid_db;   /*!< 扫频范围内的最大增益 */
-    float gain_low_db;   /*!< 最低频点增益（通常是 100 Hz） */
+    float gain_mid_db;   /*!< 1 kHz 中频增益（必要时对数频率插值） */
+    float gain_low_db;   /*!< 100 Hz 增益，供原诊断模板使用 */
     float gain_ref_db;   /*!< 1 kHz 增益（插值） */
     float gain_high_db;  /*!< 最高频点或 50 kHz 增益（插值） */
     float low_shape_db;  /*!< gain_mid_db - gain_low_db，低频滚降量 */
     float hf_droop_db;   /*!< 3 kHz 增益 - gain_high_db，高频跌落量 */
-    float f_low_hz;      /*!< 低端 -3 dB 频率；0 表示在扫频下限以下 */
-    float f_high_hz;     /*!< 高端 -3 dB 频率；0 表示在扫频上限以上 */
+    float f_low_hz;      /*!< 低端 -3 dB 频率；0 表示未找到 */
+    float f_high_hz;     /*!< 高端 -3 dB 频率；0 表示未找到 */
     uint32_t valid_mask;
 } fault_diag_features_t;
 
@@ -108,7 +107,7 @@ typedef struct {
 
 /**
  * @brief 从 Rin/Rout 与扫频曲线提取特征。
- * @retval false 没有可用的扫频数据（点数不足或全为非法值）
+ * @retval false 没有可用的扫频数据（点数不足、非法值或未覆盖中频）
  */
 bool fault_diag_extract(const fault_diag_input_t *input,
                         fault_diag_features_t *features);

@@ -5,7 +5,7 @@
  * 特征向量来自 docs/DUT-ANALYSIS.md 的 ngspice 标称网表（Vcc=12 V、
  * β=200）。测试只编译纯 C 模块，不需要 HAL 或开发板：
  *   gcc -std=c11 -Wall -Wextra -Werror -I app/inc \
- *       tests/host/test_fault_diag.c app/src/fault_diag.c -lm
+ *       tests/host/test_fault_diag.c app/src/fault_diag.c app/src/sweep_math.c -lm
  */
 
 #include <math.h>
@@ -120,7 +120,7 @@ static void test_c1_double_unobservable(void)
 static void test_extract(void)
 {
     const fault_diag_point_t points[] = {
-        {100u, 34.54f}, {200u, 39.10f}, {500u, 42.20f}, {1000u, 43.54f},
+        {10u, 15.0f}, {100u, 34.54f}, {200u, 39.10f}, {500u, 42.20f}, {1000u, 43.54f},
         {3000u, 43.81f}, {10000u, 43.81f}, {50000u, 43.51f},
         {100000u, 42.61f},
     };
@@ -138,11 +138,11 @@ static void test_extract(void)
     }
 
     const float checks[][3] = {
-        {features.gain_mid_db, 43.84f, 0.05f},
+        {features.gain_mid_db, 43.54f, 0.05f},
         {features.gain_low_db, 34.54f, 0.05f},
-        {features.low_shape_db, 9.30f, 0.06f},
+        {features.low_shape_db, 9.00f, 0.06f},
         {features.hf_droop_db, 0.30f, 0.06f},
-        {features.f_low_hz, 332.0f, 20.0f},
+        {features.f_low_hz, 306.1f, 1.0f},
     };
     for (unsigned i = 0u; i < (unsigned)(sizeof(checks) / sizeof(checks[0])); i++) {
         if (fabsf(checks[i][0] - checks[i][1]) > checks[i][2]) {
@@ -154,6 +154,13 @@ static void test_extract(void)
     if (features.f_high_hz != 0.0f) {
         printf("FAIL extract f_high: got %.1f expected 0 (above range)\n",
                (double)features.f_high_hz);
+        s_failures++;
+    }
+    fault_diag_input_t narrow = input;
+    narrow.point_count = 4u;
+    fault_diag_features_t invalid;
+    if (fault_diag_extract(&narrow, &invalid) || (invalid.valid_mask & FAULT_VALID_GAIN)) {
+        printf("FAIL extract accepted missing 1 kHz reference\n");
         s_failures++;
     }
     printf("ok   extract       mid=%.2f low=%.2f shape=%.2f hf=%.2f fL=%.1f fH=%.1f\n",
