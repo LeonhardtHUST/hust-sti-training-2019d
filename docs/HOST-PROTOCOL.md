@@ -82,7 +82,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 | `D <ms>` | 设置 KEY1 双击判定窗口（§4.4） |
 | `T <0\|1>` | 进入 / 退出 KEY1 双击交互测试（§4.4） |
 | `F` | 启动一次自动故障诊断：RIN → ROUT → 快速扫频 → `@FAULT`（§4.5） |
-| `K <freq_hz> <asf>` | 调试用：保持 DDS CH0 以指定频率 / 幅度输出（§4.6） |
+| `K <freq_hz> <asf>` | 调试用：保持 DDS CH0 / CH1 以相同的指定频率 / 幅度输出（§4.6） |
 
 上位机一次只发一条命令，等待 `@OK` / `@ERR` / `@STATUS` / `@VERSION` 或 1 s 超时；
 未收到应答前禁用重复按钮。设备按命令首字母匹配 `@OK`，例如 `W` 命令的应答是
@@ -127,7 +127,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 - `@OK R` / `@OK O`：输入/输出电阻测量已启动。
 - `@OK W` / `@OK D` / `@OK T`：对应配置已生效，随后设备会主动再发一条 `@STATUS`。
 - `@OK F`：自动诊断序列已启动；最终结果用异步 `@FAULT` 返回（§4.5）。
-- `@OK K`：DDS CH0 已按指定频率 / 幅度保持输出（§4.6）。
+- `@OK K`：DDS CH0 / CH1 已按指定频率 / 幅度保持输出（§4.6）。
 - `@ERR BUSY`：采集、扫频或电阻测量正在进行，或上一帧尚未取走。
 - `@ERR DDS`：AD9959 未就绪（板级引脚未配置或初始化失败）。
 - `@ERR SWEEP` / `@ERR RIN` / `@ERR ROUT` / `@ERR ACQ`：对应动作启动失败。
@@ -263,13 +263,13 @@ F
 
 ```text
 K <freq_hz> <asf>
-例：K 1000 1023      CH0 输出 1 kHz、满量程
-    K 10000 512      CH0 输出 10 kHz、约半量程
+例：K 1000 1023      CH0 / CH1 输出 1 kHz、满量程
+    K 10000 512      CH0 / CH1 输出 10 kHz、约半量程
 ```
 
 | 参数 | 范围 | 说明 |
 | --- | --- | --- |
-| `freq_hz` | 1–`f_sysclk / 2`（当前 25 MHz × 20 → 250 MHz） | CH0 输出频率 |
+| `freq_hz` | 1–`f_sysclk / 2`（当前 25 MHz × 20 → 250 MHz） | CH0 / CH1 输出频率 |
 | `asf` | 0–1023 | 10 位幅度标度；0 关闭输出，1023 满量程 |
 
 - 这是**单点调试命令**：不启动采集、不改变扫频配置、不刷新 `@STATUS`；要求测量空闲，

@@ -38,6 +38,7 @@
 
 static const dds_bus_t *s_bus;
 static bool             s_ready;
+static float            s_programmed_hz;
 static uint32_t         s_sysclk_hz;
 static uint8_t          s_enabled_mask;
 
@@ -73,14 +74,14 @@ static bool dds_restore_channels(void)
     return dds_write_csr(s_enabled_mask);
 }
 
-static bool dds_write_channel_register(uint8_t channel, uint8_t address,
+static bool dds_write_channel_register(uint8_t mask, uint8_t address,
                                        const uint8_t *data, uint32_t len)
 {
-    if ((channel >= DDS_CHANNEL_COUNT) || (s_bus == NULL) || (s_bus->write == NULL)) {
+    if ((mask == 0u) || (s_bus == NULL) || (s_bus->write == NULL)) {
         return false;
     }
 
-    if (!dds_select_channels((uint8_t)(1u << channel))) {
+    if (!dds_select_channels(mask)) {
         return false;
     }
     if (!dds_write_register(address, data, len)) {
@@ -100,6 +101,7 @@ static void dds_apply_update(void)
 bool dds_init(const dds_bus_t *bus, const dds_config_t *config)
 {
     s_ready = false;
+    s_programmed_hz = 0.0f;
     s_sysclk_hz = 0u;
     s_enabled_mask = 0u;
     s_bus = bus;
@@ -165,7 +167,7 @@ bool dds_init(const dds_bus_t *bus, const dds_config_t *config)
             (uint8_t)(DDS_ACR_ASF_ENABLE | ((asf >> 8) & 0x03u)),
             (uint8_t)(asf & 0xFFu),
         };
-        if (!dds_write_channel_register(channel, DDS_REG_ACR, acr, sizeof(acr))) {
+        if (!dds_write_channel_register((uint8_t)(1u << channel), DDS_REG_ACR, acr, sizeof(acr))) {
             return false;
         }
     }
@@ -176,9 +178,14 @@ bool dds_init(const dds_bus_t *bus, const dds_config_t *config)
     return true;
 }
 
-bool dds_set_frequency(uint8_t channel, uint32_t freq_hz)
+float dds_programmed_hz(void)
 {
-    if (!s_ready || (channel >= DDS_CHANNEL_COUNT) || (freq_hz == 0u) ||
+    return s_programmed_hz;
+}
+
+static bool dds_write_frequency(uint8_t mask, uint32_t freq_hz)
+{
+    if (!s_ready || (freq_hz == 0u) ||
         (s_sysclk_hz == 0u) || (freq_hz > (s_sysclk_hz / 2u))) {
         return false;
     }
@@ -197,16 +204,28 @@ bool dds_set_frequency(uint8_t channel, uint32_t freq_hz)
         (uint8_t)ftw,
     };
 
-    if (!dds_write_channel_register(channel, DDS_REG_CFTW0, data, sizeof(data))) {
+    if (!dds_write_channel_register(mask, DDS_REG_CFTW0, data, sizeof(data))) {
         return false;
     }
     dds_apply_update();
+    s_programmed_hz = (float)ftw * ((float)s_sysclk_hz / 4294967296.0f);
     return true;
 }
 
-bool dds_set_amplitude(uint8_t channel, uint16_t asf)
+bool dds_set_frequency(uint8_t channel, uint32_t freq_hz)
 {
-    if (!s_ready || (channel >= DDS_CHANNEL_COUNT) || (asf > DDS_ASF_MAX)) {
+    return (channel < DDS_CHANNEL_COUNT) &&
+           dds_write_frequency((uint8_t)(1u << channel), freq_hz);
+}
+
+bool dds_set_enabled_frequency(uint32_t freq_hz)
+{
+    return dds_write_frequency(s_enabled_mask, freq_hz);
+}
+
+static bool dds_write_amplitude(uint8_t mask, uint16_t asf)
+{
+    if (!s_ready || (asf > DDS_ASF_MAX)) {
         return false;
     }
 
@@ -216,11 +235,22 @@ bool dds_set_amplitude(uint8_t channel, uint16_t asf)
         (uint8_t)(asf & 0xFFu),
     };
 
-    if (!dds_write_channel_register(channel, DDS_REG_ACR, data, sizeof(data))) {
+    if (!dds_write_channel_register(mask, DDS_REG_ACR, data, sizeof(data))) {
         return false;
     }
     dds_apply_update();
     return true;
+}
+
+bool dds_set_amplitude(uint8_t channel, uint16_t asf)
+{
+    return (channel < DDS_CHANNEL_COUNT) &&
+           dds_write_amplitude((uint8_t)(1u << channel), asf);
+}
+
+bool dds_set_enabled_amplitude(uint16_t asf)
+{
+    return dds_write_amplitude(s_enabled_mask, asf);
 }
 
 bool dds_set_phase(uint8_t channel, float phase_deg)
@@ -243,7 +273,7 @@ bool dds_set_phase(uint8_t channel, float phase_deg)
         (uint8_t)pow_code,
     };
 
-    if (!dds_write_channel_register(channel, DDS_REG_CPOW0, data, sizeof(data))) {
+    if (!dds_write_channel_register((uint8_t)(1u << channel), DDS_REG_CPOW0, data, sizeof(data))) {
         return false;
     }
     dds_apply_update();

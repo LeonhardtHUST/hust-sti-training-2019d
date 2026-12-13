@@ -37,7 +37,6 @@ extern "C" {
 /* 单频点固定开销（DDS 写频 + 800 点采集 + 分析）的估算，只用于总时长上限。 */
 #define MEASUREMENT_SWEEP_POINT_OVERHEAD_MS 25u
 #define MEASUREMENT_SWEEP_MAX_MS        20000u
-#define MEASUREMENT_DDS_CHANNEL         0u
 #define MEASUREMENT_DDS_ASF             1023u
 
 /*

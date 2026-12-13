@@ -95,7 +95,7 @@ static void fail(measurement_error_t error)
     /* 出错时尽量让 DDS 停止输出、采集回到空闲、三板回到默认直通； */
     /* 失败不再级联成新错误，已完成的结果保留。 */
     if (dds_is_ready()) {
-        (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
+        (void)dds_set_enabled_amplitude(0u);
     }
     acq_reset();
     board_control_set_fe_series(false);
@@ -256,7 +256,7 @@ static bool start_mode(measurement_mode_t mode, bool continuous)
         board_control_set_be_load(false);
     }
 
-    if (!dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, MEASUREMENT_DDS_ASF)) {
+    if (!dds_set_enabled_amplitude(MEASUREMENT_DDS_ASF)) {
         fail(MEASUREMENT_ERROR_DDS);
         return false;
     }
@@ -269,7 +269,7 @@ void measurement_abort(void)
 {
     s_continuous = false;
     if (dds_is_ready()) {
-        (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
+        (void)dds_set_enabled_amplitude(0u);
     }
     acq_reset();
     board_control_set_fe_series(false);
@@ -295,7 +295,7 @@ void measurement_ack(void)
     if ((s_state == MEASUREMENT_REPORT) || (s_state == MEASUREMENT_ERROR)) {
         s_continuous = false;
         if (dds_is_ready()) {
-            (void)dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, 0u);
+            (void)dds_set_enabled_amplitude(0u);
         }
         acq_reset();
         board_control_set_fe_series(false);
@@ -321,7 +321,7 @@ void measurement_poll(void)
             fail(MEASUREMENT_ERROR_RANGE);
             break;
         }
-        if (!dds_set_frequency(MEASUREMENT_DDS_CHANNEL, s_current_freq_hz)) {
+        if (!dds_set_enabled_frequency(s_current_freq_hz)) {
             fail(MEASUREMENT_ERROR_DDS);
             break;
         }

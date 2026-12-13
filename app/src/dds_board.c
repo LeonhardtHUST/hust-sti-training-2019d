@@ -67,7 +67,7 @@
 #define DDS_BOARD_IO_UPDATE_LOOPS    64u
 
 #ifndef DDS_BOARD_CHANNEL_MASK
-#define DDS_BOARD_CHANNEL_MASK       0x01u
+#define DDS_BOARD_CHANNEL_MASK       0x03u
 #endif
 
 static bool s_ready;

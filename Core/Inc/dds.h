@@ -58,6 +58,9 @@ bool dds_init(const dds_bus_t *bus, const dds_config_t *config);
  */
 bool dds_set_frequency(uint8_t channel, uint32_t freq_hz);
 
+/** @brief 对全部已使能通道写入相同频率，并用同一个 IO_UPDATE 生效。 */
+bool dds_set_enabled_frequency(uint32_t freq_hz);
+
 /**
  * @brief 设置指定通道的输出幅度。
  * @param[in] channel 通道号 0..DDS_CHANNEL_COUNT-1
@@ -65,6 +68,9 @@ bool dds_set_frequency(uint8_t channel, uint32_t freq_hz);
  * @retval true 已写入并产生 IO_UPDATE
  */
 bool dds_set_amplitude(uint8_t channel, uint16_t asf);
+
+/** @brief 对全部已使能通道写入相同幅度，并用同一个 IO_UPDATE 生效。 */
+bool dds_set_enabled_amplitude(uint16_t asf);
 
 /**
  * @brief 设置指定通道的相位偏移。
@@ -86,6 +92,8 @@ bool dds_is_ready(void);
 
 /** @brief 当前使用的 DDS 系统时钟，单位 Hz；未初始化时为 0。 */
 uint32_t dds_sysclk_hz(void);
+/** 最近一次成功写频后的标称输出，包含 32 位 FTW 量化。 */
+float dds_programmed_hz(void);
 
 #ifdef __cplusplus
 }

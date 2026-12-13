@@ -7,7 +7,7 @@
  * 三板前端 10 kΩ 串联 / 后端 1 kΩ 负载的 PhotoMOS 控制。信号 → 引脚
  * 的权威定义在 Core/Inc/xpulse.h 第 9 节，这里只给 dds_board 用的别名。
  *
- * 模块板载 25 MHz 晶振，片内 PLL ×20 得到 500 MSPS；CH0 SMA 接三板前端 RF1。
+ * 模块板载 25 MHz 晶振，片内 PLL ×20 得到 500 MSPS；CH0 / CH1 同步输出，任一路可接三板前端 RF1。
  */
 
 #ifndef DDS_BOARD_CONFIG_H
@@ -26,6 +26,6 @@
 
 #define DDS_BOARD_REF_CLK_HZ          25000000u
 #define DDS_BOARD_SYSCLK_HZ           500000000u
-#define DDS_BOARD_CHANNEL_MASK        0x01u
+#define DDS_BOARD_CHANNEL_MASK        0x03u
 
 #endif /* DDS_BOARD_CONFIG_H */

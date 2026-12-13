@@ -81,6 +81,10 @@ ADC1 规则组按 `CH1 → CH2` 顺序转换，由 TIM6 TRGO 触发，DMA1 搬�
 | PD6 | 88 | `BE_CTRL` | GPIO_Output | 低 | 高 = PhotoMOS 闭合，接入后端 1 kΩ |
 | PD7 | 89 | 备用 | 未配置 | — | 原理图引到 P3-21，当前不用 |
 
+> `FE_CTRL` / `BE_CTRL` 的 `初始电平` 只是 `MX_GPIO_Init()` 的瞬时值。
+> `board_control_init()` 随后把稳定默认态定为 **FE_CTRL = 高（旁路 10 kΩ）、
+> BE_CTRL = 低（1 kΩ 断开）**，见 `app/src/board_control.c`。
+
 AD9959 模块 P2 与 XPulse P3 的逐脚对应、三板模拟网表默认值见
 [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 
@@ -223,7 +227,7 @@ CubeMX 里配置，再重新生成**，不要直接在代码里写 `GPIO_PIN_x`�
 | 11 / 13 / 14 | SDIO1 / SDIO2 / SDIO3 | GND |
 | 12 | `SCLK` | XPulse PD1 |
 
-模块板载 25 MHz 晶振，PLL ×20 → 500 MSPS；CH0（J2 SMA）接三板前端 RF1。
+模块板载 25 MHz 晶振，PLL ×20 → 500 MSPS；CH0（J2 SMA）和 CH1 同步输出，任选一路接三板前端 RF1。
 完整说明见 [AD9959 与三板测量接线](HARDWARE-WIRING.md)。
 
 ## 6. 有效电平速查

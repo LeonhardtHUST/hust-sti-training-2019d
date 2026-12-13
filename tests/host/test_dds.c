@@ -191,6 +191,32 @@ static void test_channel_mask(void)
     expect_true("reject mask 0x10", !dds_set_channel_mask(0x10u));
 }
 
+static void test_shared_output(void)
+{
+    expect_true("enable CH0 and CH1", dds_set_channel_mask(0x03u));
+    const uint8_t csr = 0x30u;
+    const uint8_t ftw[4] = { 0x00u, 0x00u, 0x21u, 0x8Eu };
+    const uint8_t muted_acr[3] = { 0x00u, 0x10u, 0x00u };
+
+    reset_capture();
+    expect_true("set 2 Hz", dds_set_enabled_frequency(2u));
+    expect_true("2 Hz quantized FTW", dds_programmed_hz() > 1.979f &&
+                dds_programmed_hz() < 1.980f);
+    reset_capture();
+    expect_true("set both channels to 1 kHz", dds_set_enabled_frequency(1000u));
+    expect_bytes("select CH0 and CH1 before frequency write", &s_writes[0], &csr, 1u);
+    expect_bytes("shared 1 kHz CFTW0", find_last_write(0x04u), ftw, 4u);
+    expect_true("one shared frequency write and update",
+                s_write_count == 3u && s_io_update_count == 1u);
+
+    reset_capture();
+    expect_true("mute both channels", dds_set_enabled_amplitude(0u));
+    expect_bytes("select CH0 and CH1 before amplitude write", &s_writes[0], &csr, 1u);
+    expect_bytes("shared zero ASF ACR", find_last_write(0x06u), muted_acr, 3u);
+    expect_true("one shared amplitude write and update",
+                s_write_count == 3u && s_io_update_count == 1u);
+}
+
 static void test_write_failure(void)
 {
     reset_capture();
@@ -206,6 +232,7 @@ int main(void)
     test_phase();
     test_amplitude();
     test_channel_mask();
+    test_shared_output();
     test_write_failure();
 
     if (s_failures != 0) {

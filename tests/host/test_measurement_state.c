@@ -22,6 +22,7 @@
 #include "board_control.h"
 #include "measurement.h"
 #include "signal_analysis.h"
+#include "dds.h"
 #include "sweep_math.h"
 
 /* ---- 三板控制 stub：记录 FE 串入 / BE 负载状态 ---- */
@@ -82,15 +83,13 @@ bool dds_is_ready(void)
     return s_dds_ready;
 }
 
-bool dds_set_frequency(uint8_t channel, uint32_t freq_hz)
+bool dds_set_enabled_frequency(uint32_t freq_hz)
 {
-    (void)channel;
     return (freq_hz > 0u) && s_dds_ready;
 }
 
-bool dds_set_amplitude(uint8_t channel, uint16_t asf)
+bool dds_set_enabled_amplitude(uint16_t asf)
 {
-    (void)channel;
     (void)asf;
     return s_dds_ready;
 }

@@ -232,6 +232,10 @@ extern "C" {
 #define XPULSE_BE_LOAD_ON           GPIO_PIN_SET
 #define XPULSE_BE_LOAD_OFF          GPIO_PIN_RESET
 
+/* 稳定默认态（board_control_init 之后）：FE_CTRL 高 = 旁路 10 kΩ、
+ * BE_CTRL 低 = 1 kΩ 负载断开。注意 MX_GPIO_Init() 的初值是两脚都低，
+ * FE_CTRL 会在初始化后立刻被拉高。 */
+
 /* NRST 是专用复位脚（PG10，pin 14），不能当普通 GPIO，只做说明不留宏；
  * 板上有 KEY2 复位键，需要软件复位请用 NVIC_SystemReset()。 */
 

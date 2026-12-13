@@ -670,8 +670,8 @@ int main(void)
         host_link_send_error("DDS");
       } else if (freq_hz > (dds_sysclk_hz() / 2U)) {
         host_link_send_error("ARG");
-      } else if (!dds_set_frequency(MEASUREMENT_DDS_CHANNEL, freq_hz) ||
-                 !dds_set_amplitude(MEASUREMENT_DDS_CHANNEL, (uint16_t)asf)) {
+      } else if (!dds_set_enabled_frequency(freq_hz) ||
+                 !dds_set_enabled_amplitude((uint16_t)asf)) {
         host_link_send_error("DDS");
       } else {
         host_link_send_ok("K");
