@@ -10,7 +10,7 @@ import type {
   SweepResult,
   WaveformAnalysis,
 } from '../src/core/index.ts';
-import { DOUBLE_CLICK_LEVELS, SWEEP_PRESETS } from '../src/core/index.ts';
+import { analyzeSweep, DOUBLE_CLICK_LEVELS, SWEEP_PRESETS } from '../src/core/index.ts';
 
 export type ConnectionState =
   | 'idle'
@@ -113,6 +113,36 @@ export function formatFrequency(hertz: number): string {
   return `${trimFixed(hertz.toFixed(hertz >= 10 ? 1 : 2))} Hz`;
 }
 
+/**
+ * −3 dB 截止频率的展示文本。
+ *
+ * cutoffHz = 0 表示扫频范围内没有“从 threshold 上方跌到下方”的交点。
+ * 若最高频点仍在 mid−3 dB 以上，说明截止在扫频上限之外（正常 9013 板
+ * 的 fH≈173 kHz），显示 “> 100 kHz” 比笼统的“未找到”更有信息量。
+ */
+export function formatSweepCutoff(result: SweepResult): string {
+  if (!Number.isFinite(result.midGainDb)) return '未覆盖 1 kHz';
+  if (result.cutoffHz > 0) {
+    return formatFrequency(result.cutoffHz);
+  }
+
+  let highest: SweepPoint | null = null;
+  for (const point of result.points) {
+    if (highest === null || point.freqHz > highest.freqHz) {
+      highest = point;
+    }
+  }
+  if (
+    highest !== null &&
+    isFiniteNumber(result.midGainDb) &&
+    isFiniteNumber(highest.gainDb) &&
+    highest.gainDb >= result.midGainDb - 3
+  ) {
+    return `> ${formatFrequency(highest.freqHz)}`;
+  }
+  return '未找到';
+}
+
 export function formatPhase(degrees: number): string {
   if (!isFiniteNumber(degrees)) {
     return '—';
@@ -164,6 +194,13 @@ export class Ui {
   readonly cmdStatusButton: HTMLButtonElement;
   readonly cmdVersionButton: HTMLButtonElement;
   readonly commandButtons: HTMLButtonElement[];
+
+  readonly ddsHoldFreqInput: HTMLInputElement;
+  readonly ddsHoldAsfInput: HTMLInputElement;
+  readonly ddsHoldSendButton: HTMLButtonElement;
+  readonly ddsHoldCaptureButton: HTMLButtonElement;
+  readonly ddsHoldOffButton: HTMLButtonElement;
+  readonly ddsHoldStatus: HTMLElement;
 
   readonly sweepPresetSelect: HTMLSelectElement;
   readonly sweepFminInput: HTMLInputElement;
@@ -256,6 +293,14 @@ export class Ui {
     this.cmdAButton = byId<HTMLButtonElement>('cmd-a');
     this.cmdStatusButton = byId<HTMLButtonElement>('cmd-status');
     this.cmdVersionButton = byId<HTMLButtonElement>('cmd-version');
+
+    this.ddsHoldFreqInput = byId<HTMLInputElement>('dds-hold-freq');
+    this.ddsHoldAsfInput = byId<HTMLInputElement>('dds-hold-asf');
+    this.ddsHoldSendButton = byId<HTMLButtonElement>('dds-hold-send');
+    this.ddsHoldCaptureButton = byId<HTMLButtonElement>('dds-hold-capture');
+    this.ddsHoldOffButton = byId<HTMLButtonElement>('dds-hold-off');
+    this.ddsHoldStatus = byId<HTMLElement>('dds-hold-status');
+
     this.commandButtons = [
       this.cmdCButton,
       this.cmdSButton,
@@ -265,6 +310,9 @@ export class Ui {
       this.cmdAButton,
       this.cmdStatusButton,
       this.cmdVersionButton,
+      this.ddsHoldSendButton,
+      this.ddsHoldCaptureButton,
+      this.ddsHoldOffButton,
     ];
 
     this.sweepPresetSelect = byId<HTMLSelectElement>('sweep-preset');
@@ -352,7 +400,7 @@ export class Ui {
   }
 
   setConnectionState(state: ConnectionState, message: string): void {
-    this.#connected = state === 'connected';
+    this.#connected = state === 'connected' || state === 'demo';
     this.#connecting = state === 'connecting';
     this.connectionDot.dataset.state = state;
     this.connectionStatus.dataset.state = state;
@@ -410,6 +458,19 @@ export class Ui {
   setCommandStatus(text: string, level: StatusLevel): void {
     this.commandStatus.textContent = text;
     this.commandStatus.dataset.level = level;
+  }
+
+  /** DDS 单点测试面板：读取频率/ASF（未校验）。 */
+  readDdsHoldInputs(): { freqHz: number; asf: number } {
+    return {
+      freqHz: Number(this.ddsHoldFreqInput.value),
+      asf: Number(this.ddsHoldAsfInput.value),
+    };
+  }
+
+  setDdsHoldStatus(text: string, level: StatusLevel): void {
+    this.ddsHoldStatus.textContent = text;
+    this.ddsHoldStatus.dataset.level = level;
   }
 
   /** 持续扫频按钮：运行中高亮，文字改为“持续扫频中”。 */
@@ -669,8 +730,11 @@ export class Ui {
 
   updateSweepSummary(result: SweepResult): void {
     this.sweepMidGain.textContent = formatDb(result.midGainDb);
-    this.sweepCutoff.textContent =
-      result.cutoffHz > 0 ? formatFrequency(result.cutoffHz) : '未找到';
+    const { lowCutoffHz } = analyzeSweep(result.points);
+    const low = lowCutoffHz > 0 ? formatFrequency(lowCutoffHz) : '—';
+    this.sweepCutoff.textContent = Number.isFinite(result.midGainDb)
+      ? low + ' / ' + formatSweepCutoff(result)
+      : '未覆盖 1 kHz';
     this.updateSweepPointCount(result.points.length);
     this.setSweepProgress(result.points.length, result.points.length);
     this.sweepMeta.textContent = `扫频 #${result.seq} · ${result.points.length} 点 · ${formatClock(result.receivedAt)}`;
@@ -678,7 +742,7 @@ export class Ui {
 
   updateCutoff(hertz: number): void {
     this.sweepCutoff.textContent =
-      hertz > 0 ? formatFrequency(hertz) : '未找到';
+      hertz > 0 ? '— / ' + formatFrequency(hertz) : '未找到';
   }
 
   renderSweepPoints(points: SweepPoint[], emptyText = '暂无扫频数据'): void {
@@ -763,12 +827,13 @@ export class Ui {
     this.demoToggle.disabled = this.#connecting;
 
     const commandsDisabled =
-      !this.#connected || this.#demo || this.#busy || this.#connecting;
+      !this.#connected || this.#busy || this.#connecting;
     for (const button of this.commandButtons) {
       button.disabled = commandsDisabled;
     }
 
-    const faultDisabled = !this.#supported || this.#connecting || this.#busy;
+    const faultDisabled =
+      (!this.#supported && !this.#demo) || this.#connecting || this.#busy;
     this.faultRunButton.disabled = faultDisabled;
     this.faultBaselineButton.disabled = faultDisabled;
   }

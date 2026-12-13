@@ -42,7 +42,6 @@ import type {
   FaultResult,
   ImportedSession,
   RoutingEvent,
-  Sample,
   SessionSnapshot,
   SweepConfig,
   SweepPoint,
@@ -50,21 +49,17 @@ import type {
   WaveformAnalysis,
   WaveformFrame,
 } from '../src/core/index.ts';
+import { DemoDevice } from './demo.ts';
 import { BodePlot, WaveformPlot, waveformTimeAxis } from './plots.ts';
 import { SerialConnection, describePort } from './serial.ts';
 import type { SerialStatus } from './serial.ts';
-import { Ui, formatDb, formatFrequency, formatResistance } from './ui.ts';
-
-const DEMO_WAVEFORM_POINTS = 800;
-const DEMO_SAMPLE_RATE_HZ = 400000;
-const DEMO_WAVE_FREQ_HZ = 1000;
-const DEMO_SWEEP_POINTS = 61;
-const DEMO_SWEEP_MIN_HZ = 100;
-const DEMO_SWEEP_MAX_HZ = 100000;
-const DEMO_SWEEP_CUTOFF_HZ = 10000;
-const DEMO_INPUT_VPP_MV = 2000;
-const DEMO_RIN_OHM = 2060;
-const DEMO_ROUT_OHM = 2820;
+import {
+  Ui,
+  formatDb,
+  formatFrequency,
+  formatResistance,
+  formatSweepCutoff,
+} from './ui.ts';
 
 const ERROR_HINTS: Readonly<Record<string, string>> = {
   BUSY: '设备忙：采集、扫频或电阻测量正在进行，或上一帧尚未取走',
@@ -84,6 +79,10 @@ const ERROR_HINTS: Readonly<Record<string, string>> = {
 
 const analysisConfig: AnalysisConfig = { ...DEFAULT_ANALYSIS_CONFIG };
 
+/** AD9959 当前配置的 CH0 上限：25 MHz × 20 / 2。 */
+const DDS_MAX_FREQ_HZ = 250_000_000;
+const DDS_MAX_ASF = 1023;
+
 let samplesPerFrame = DEFAULT_SAMPLES_PER_FRAME;
 let router = new ProtocolRouter({ samplesPerFrame });
 
@@ -91,6 +90,13 @@ const lineSplitter = new LineSplitter();
 const ui = new Ui();
 const waveformPlot = new WaveformPlot(ui.waveformPlotContainer);
 const bodePlot = new BodePlot(ui.bodePlotContainer);
+
+/** 演示模式的虚拟设备：输出与固件相同的文本行，复用同一条协议路由。 */
+const demoDevice = new DemoDevice({
+  emit: (line) => {
+    handleSerialLine(line);
+  },
+});
 
 const serial = new SerialConnection(lineSplitter, {
   onLine: (line) => {
@@ -105,11 +111,16 @@ const serial = new SerialConnection(lineSplitter, {
 });
 
 const commandQueue = new CommandQueue({
-  write: (text: string): Promise<void> => serial.write(text),
+  write: (text: string): Promise<void> => {
+    if (demoMode) {
+      demoDevice.write(text);
+      return Promise.resolve();
+    }
+    return serial.write(text);
+  },
 });
 
 let demoMode = false;
-let demoSeq = 0;
 let pendingCommands = 0;
 let sweepIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let samplesReceived = 0;
@@ -268,8 +279,7 @@ function finishSweep(result: SweepResult): void {
   ui.updateSweepSummary(result);
   bodePlot.setSweep(result.points, result.midGainDb);
 
-  const cutoff =
-    result.cutoffHz > 0 ? formatFrequency(result.cutoffHz) : '未找到';
+  const cutoff = formatSweepCutoff(result);
   if (continuousSweep) {
     continuousSweepCount += 1;
     ui.appendLog(
@@ -284,10 +294,7 @@ function finishSweep(result: SweepResult): void {
   }
 
   // 扫频结束后自动做一次本机复核；板载 F 的 @FAULT 会在随后覆盖主结果。
-  // 演示模式的合成曲线不是被测放大器，不能拿来套故障模板。
-  if (!demoMode) {
-    void runLocalFaultDiagnosis(true);
-  }
+  void runLocalFaultDiagnosis(true);
 }
 
 function faultCodeOf(raw: string): FaultCode {
@@ -419,13 +426,7 @@ function runLocalFaultDiagnosis(quiet = false): FaultResult | null {
 }
 
 function handleFaultRun(): void {
-  if (demoMode) {
-    ui.setFaultStatus('演示模式不分析合成扫频；请连接实板后运行 F', 'warn');
-    ui.setFaultLocal('演示数据仅用于图表与导出', 'info');
-    return;
-  }
-
-  if (!serial.isConnected) {
+  if (!demoMode && !serial.isConnected) {
     runLocalFaultDiagnosis();
     return;
   }
@@ -435,10 +436,6 @@ function handleFaultRun(): void {
 }
 
 function handleFaultBaseline(): void {
-  if (demoMode) {
-    ui.setFaultStatus('演示模式没有真实基线；请连接实板后记录', 'warn');
-    return;
-  }
   const result = runLocalFaultDiagnosis(true);
   if (result === null) {
     ui.setFaultStatus('需要一次完整扫频才能记录基线', 'warn');
@@ -481,7 +478,7 @@ function handleControlMessage(message: ControlMessage): void {
       ui.setDeviceState(message.state, message.mode);
       ui.setSweepProgress(message.points, message.target);
       ui.updateResistance(message.rinOhm, message.routOhm);
-      if (message.cutoffHz > 0) {
+      if (message.cutoffHz > 0 && lastSweepResult === null) {
         ui.updateCutoff(message.cutoffHz);
       }
 
@@ -681,6 +678,7 @@ function handleUnexpectedDisconnect(reason: string): void {
 
   ui.setConnectionState('error', reason);
   ui.setCommandStatus(reason, 'error');
+  ui.setDdsHoldStatus('串口已断开', 'warn');
   ui.appendLog('error', reason);
 
   void serial.close().catch((error: unknown) => {
@@ -726,6 +724,7 @@ function prepareForNewSession(): void {
   ui.setDoubleClickMs(450);
   ui.setClickTestActive(false);
   ui.setClickTestPad('idle', 0, 450);
+  ui.setDdsHoldStatus('串口连接中…', 'info');
   waveformPlot.clear();
   bodePlot.clear();
 }
@@ -763,6 +762,7 @@ async function openPort(port: SerialPort): Promise<void> {
 
     ui.setConnectionState('connected', `已连接 ${describePort(port)}`);
     ui.setCommandStatus('已连接，正在查询固件与状态', 'info');
+    ui.setDdsHoldStatus('就绪：设置频率/幅度后点“保持输出”', 'info');
     ui.appendLog('ok', `串口已连接：${describePort(port)}`);
 
     void sendCommand('V');
@@ -867,6 +867,7 @@ async function closePort(reason: string): Promise<void> {
 
   ui.setConnectionState('idle', '未连接');
   ui.setCommandStatus(reason, 'info');
+  ui.setDdsHoldStatus('等待连接', 'info');
   ui.appendLog('info', reason);
   disconnecting = false;
 }
@@ -1056,6 +1057,11 @@ function handleClickTestPad(): void {
   const now = Date.now();
   const threshold = ui.readDoubleClickMs();
 
+  // 演示模式下把同一批点击喂给虚拟设备，板载 @CLICK 面板也会同步响应。
+  if (demoMode) {
+    demoDevice.simulateKeyPress();
+  }
+
   if (hostClickLastMs !== null && now - hostClickLastMs <= 2000) {
     const interval = now - hostClickLastMs;
     hostClickLastMs = null;
@@ -1072,8 +1078,50 @@ function handleClickTestPad(): void {
   ui.setClickTestPad('wait', 0, threshold);
 }
 
-async function handleDemoToggle(): Promise<void> {
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
+/** 演示模式开启后自动跑一遍完整测量，让界面立刻呈现理想工况数据。 */
+async function runDemoSession(): Promise<void> {
+  await sendCommand('V');
+  if (!demoMode) {
+    return;
+  }
+  await sendCommand('?');
+  if (!demoMode) {
+    return;
+  }
+  await captureWaveform();
+  if (!demoMode) {
+    return;
+  }
+  await delay(700);
+  if (!demoMode) {
+    return;
+  }
+  await sendCommand('R');
+  if (!demoMode) {
+    return;
+  }
+  await delay(700);
+  if (!demoMode) {
+    return;
+  }
+  await sendCommand('O');
+  if (!demoMode) {
+    return;
+  }
+  await delay(700);
+  if (!demoMode) {
+    return;
+  }
+  await sendCommand('S');
+}
+
+async function handleDemoToggle(): Promise<void> {
   if (demoBusy) {
     return;
   }
@@ -1088,18 +1136,27 @@ async function handleDemoToggle(): Promise<void> {
       }
 
       demoMode = true;
-      demoSeq = 0;
       prepareForNewSession();
+      demoDevice.reset();
       ui.setDemoMode(true);
-      ui.setConnectionState('demo', '演示模式（无需串口）');
-      ui.setCommandStatus('演示模式：控制按钮已禁用', 'info');
+      ui.setConnectionState('demo', '演示模式（虚拟 2019D）');
+      ui.setCommandStatus('演示模式：全部按钮与命令可用', 'info');
       ui.appendLog(
         'info',
-        '演示模式已开启：合成 1 kHz 波形与 100 Hz–100 kHz 低通扫频',
+        '演示模式已开启：虚拟设备按正常态基线生成数据（Rin 2.06 kΩ / Rout 2.82 kΩ / 1 kHz 约 43.5 dB / fL≈300 Hz / fH>100 kHz）',
       );
-      loadDemoData();
+      ui.appendLog(
+        'info',
+        '波形按 ADC 侧生成（默认 3.0 V 参考、1.50 V 中点偏置）；扫频点按 DUT 侧 5.1 mV / 805 mV 上报',
+      );
+      ui.appendLog(
+        'info',
+        '正在自动执行一次理想测量：V → ? → K+C → R → O → S；之后可随时点按钮重复',
+      );
+      void runDemoSession();
     } else {
       demoMode = false;
+      demoDevice.dispose();
       prepareForNewSession();
       ui.setDemoMode(false);
       ui.setConnectionState('idle', '未连接');
@@ -1112,108 +1169,11 @@ async function handleDemoToggle(): Promise<void> {
   }
 }
 
-function loadDemoData(): void {
-  firmwareVersion = 'DEMO';
-  lastDeviceState = 'DEMO';
-  lastDeviceError = 'NONE';
-  lastRinOhm = DEMO_RIN_OHM;
-  lastRoutOhm = DEMO_ROUT_OHM;
-  ui.setFirmwareVersion('DEMO');
-  ui.setDeviceState('DEMO');
-  ui.updateResistance(DEMO_RIN_OHM, DEMO_ROUT_OHM);
-
-  const frame = buildDemoWaveform();
-  samplesReceived = frame.samples.length;
-  waveformCount = 1;
-  ui.updateSampleCount(samplesReceived);
-  ui.updateWaveformCount(waveformCount);
-  updateWaveformView(frame);
-
-  const result = buildDemoSweep();
-  finishSweep(result);
-
-  ui.appendLog(
-    'ok',
-    `演示数据已载入：800 点波形 + 61 点扫频 + Rin ${DEMO_RIN_OHM} Ω / Rout ${DEMO_ROUT_OHM} Ω`,
-  );
-}
-
-function voltsToCode(volts: number): number {
-  const fullScale = analysisConfig.fullScale ?? 4096;
-  const span = analysisConfig.vref * analysisConfig.frontendScale;
-  if (!Number.isFinite(span) || span <= 0) {
-    return 0;
-  }
-  const code = Math.round((volts / span) * fullScale);
-  return Math.min(4095, Math.max(0, code));
-}
-
-function buildDemoWaveform(): WaveformFrame {
-  demoSeq += 1;
-  const samples: Sample[] = [];
-
-  for (let index = 0; index < DEMO_WAVEFORM_POINTS; index += 1) {
-    const time = index / DEMO_SAMPLE_RATE_HZ;
-    const theta = 2 * Math.PI * DEMO_WAVE_FREQ_HZ * time;
-    const ch1 = 1.75 + 0.75 * Math.sin(theta);
-    const ch2 = 1.0 + 1.0 * Math.sin(theta - Math.PI / 3);
-    samples.push({ ch1: voltsToCode(ch1), ch2: voltsToCode(ch2) });
-  }
-
-  return {
-    seq: demoSeq,
-    receivedAt: Date.now(),
-    samples,
-  };
-}
-
-function buildDemoSweep(): SweepResult {
-  demoSeq += 1;
-  const points: SweepPoint[] = [];
-  const ratio = (DEMO_SWEEP_MAX_HZ / DEMO_SWEEP_MIN_HZ) **
-    (1 / (DEMO_SWEEP_POINTS - 1));
-
-  for (let index = 0; index < DEMO_SWEEP_POINTS; index += 1) {
-    const frequency = DEMO_SWEEP_MIN_HZ * ratio ** index;
-    const gainLinear = 1 / Math.sqrt(1 + (frequency / DEMO_SWEEP_CUTOFF_HZ) ** 2);
-    const idealGainDb = 20 * Math.log10(gainLinear);
-    // 给演示数据加一点确定性纹波，让淡色拟合曲线和原始折线可区分；
-    // 真实固件数据由扫频噪声自然产生类似效果。
-    const rippleDb =
-      0.7 * Math.sin(index * 1.9) + 0.35 * Math.cos(index * 3.7);
-    const gainDb = idealGainDb + rippleDb;
-    const phaseDeg = (-Math.atan(frequency / DEMO_SWEEP_CUTOFF_HZ) * 180) / Math.PI;
-    const outputVppMv = DEMO_INPUT_VPP_MV * 10 ** (gainDb / 20);
-
-    points.push({
-      freqHz: frequency,
-      inputVppMv: DEMO_INPUT_VPP_MV,
-      outputVppMv,
-      gainDb,
-      phaseDeg,
-    });
-  }
-
-  const analysis = analyzeSweep(points);
-  return {
-    seq: demoSeq,
-    receivedAt: Date.now(),
-    points,
-    midGainDb: analysis.midGainDb,
-    cutoffHz: analysis.cutoffHz,
-  };
-}
-
-async function sendCommand(command: Command): Promise<void> {
-  if (demoMode) {
-    ui.appendLog('warn', '演示模式下控制按钮已禁用');
-    return;
-  }
-
-  if (!serial.isConnected) {
+async function sendCommand(command: Command): Promise<boolean> {
+  if (!demoMode && !serial.isConnected) {
     ui.setCommandStatus('串口未连接', 'warn');
     ui.appendLog('warn', `无法发送 ${command}：串口未连接`);
-    return;
+    return false;
   }
 
   pendingCommands += 1;
@@ -1254,6 +1214,7 @@ async function sendCommand(command: Command): Promise<void> {
       if (command === 'S' || command === 'L' || command === 'R' || command === 'O') {
         void sendCommand('?');
       }
+      return true;
     } else {
       const raw = result.message === undefined ? '' : `（${result.message.raw}）`;
       ui.setCommandStatus(`${label} 失败：${result.error}`, 'error');
@@ -1262,11 +1223,13 @@ async function sendCommand(command: Command): Promise<void> {
         ui.appendLog('warn', '固件不支持 F 或诊断启动失败，改用当前数据在本机诊断');
         void runLocalFaultDiagnosis();
       }
+      return false;
     }
   } catch (error) {
     const message = describeError(error);
     ui.setCommandStatus(`${label} 失败`, 'error');
     ui.appendLog('error', `${label} 失败：${message}`);
+    return false;
   } finally {
     pendingCommands = Math.max(0, pendingCommands - 1);
     ui.setCommandsBusy(pendingCommands > 0);
@@ -1283,6 +1246,81 @@ async function sendCommand(command: Command): Promise<void> {
 async function captureWaveform(): Promise<void> {
   await sendCommand('K 1000 1023');
   await sendCommand('C');
+}
+
+/** 读取并校验 DDS 单点测试的频率/ASF。 */
+function readDdsHoldInputs(): { freqHz: number; asf: number } | null {
+  const { freqHz, asf } = ui.readDdsHoldInputs();
+  const freqValid =
+    Number.isInteger(freqHz) && freqHz >= 1 && freqHz <= DDS_MAX_FREQ_HZ;
+  const asfValid =
+    Number.isInteger(asf) && asf >= 0 && asf <= DDS_MAX_ASF;
+
+  ui.ddsHoldFreqInput.classList.toggle('invalid', !freqValid);
+  ui.ddsHoldAsfInput.classList.toggle('invalid', !asfValid);
+
+  if (!freqValid || !asfValid) {
+    ui.setDdsHoldStatus(
+      `频率需为 1–${DDS_MAX_FREQ_HZ} Hz 的整数，ASF 需为 0–${DDS_MAX_ASF} 的整数`,
+      'error',
+    );
+    return null;
+  }
+  return { freqHz, asf };
+}
+
+/**
+ * DDS 单点测试：K 保持 CH0，可选再发 C 采 CH1/CH2 波形。
+ *
+ * CH0 没有接到 ADC，所以固件/上位机只能确认 K 被接受并采到
+ * CH1/CH2；CH0 的 1 kHz、幅度和 80 MHz 分量仍需示波器人工确认。
+ */
+async function handleDdsHold(mode: 'send' | 'capture' | 'off'): Promise<void> {
+  if (mode === 'off') {
+    const ok = await sendCommand('K 1000 0');
+    if (ok) {
+      ui.setDdsHoldStatus('CH0 已关闭（K 1000 0）', 'ok');
+      ui.appendLog('ok', 'DDS CH0 已关闭；后续 S/L/R/O/F 也会覆盖输出');
+    } else {
+      ui.setDdsHoldStatus('关闭 CH0 失败，查看上方命令状态', 'error');
+    }
+    return;
+  }
+
+  const inputs = readDdsHoldInputs();
+  if (inputs === null) {
+    return;
+  }
+
+  const command = `K ${inputs.freqHz} ${inputs.asf}` as Command;
+  const ok = await sendCommand(command);
+  if (!ok) {
+    ui.setDdsHoldStatus(
+      `K ${inputs.freqHz} ${inputs.asf} 失败，查看上方命令状态`,
+      'error',
+    );
+    return;
+  }
+
+  ui.setDdsHoldStatus(
+    `CH0 保持 ${inputs.freqHz} Hz / ASF ${inputs.asf}；请用示波器确认 CH0`,
+    'ok',
+  );
+  ui.appendLog(
+    'info',
+    `DDS CH0 保持 ${inputs.freqHz} Hz / ASF ${inputs.asf}：1 kHz 约 0.1–0.2 Vpp，10 kHz 应明显更大`,
+  );
+
+  if (mode === 'capture') {
+    const captured = await sendCommand('C');
+    if (captured) {
+      ui.setDdsHoldStatus(
+        `CH0 ${inputs.freqHz} Hz / ASF ${inputs.asf} 已保持；CH1/CH2 波形已采集`,
+        'ok',
+      );
+      ui.appendLog('info', '已采集 CH1/CH2 波形；CH0 本身仍需示波器确认');
+    }
+  }
 }
 
 function downloadText(filename: string, content: string, mime: string): void {
@@ -1707,10 +1745,6 @@ function handleKeyDown(event: KeyboardEvent): void {
     return;
   }
 
-  if (demoMode) {
-    return;
-  }
-
   const command = KEY_COMMANDS[event.key.toLowerCase()];
   if (command === undefined) {
     return;
@@ -1761,6 +1795,16 @@ function bindEvents(): void {
   });
   ui.cmdVersionButton.addEventListener('click', () => {
     void sendCommand('V');
+  });
+
+  ui.ddsHoldSendButton.addEventListener('click', () => {
+    void handleDdsHold('send');
+  });
+  ui.ddsHoldCaptureButton.addEventListener('click', () => {
+    void handleDdsHold('capture');
+  });
+  ui.ddsHoldOffButton.addEventListener('click', () => {
+    void handleDdsHold('off');
   });
 
   ui.vrefInput.addEventListener('change', handleVrefChange);
@@ -1845,12 +1889,12 @@ function initialize(): void {
       'error',
       'Web Serial 不可用：请使用桌面版 Chrome / Edge，并通过 http://127.0.0.1 或 http://localhost 打开。',
     );
-    ui.appendLog('info', '仍可打开“演示模式”查看合成数据并测试导出。');
+    ui.appendLog('info', '仍可打开演示模式：虚拟 2019D 不依赖 Web Serial。');
     return;
   }
 
   ui.setConnectionState('idle', '未连接');
-  ui.appendLog('info', 'Web Serial 可用，请连接 STM32 虚拟串口');
+  ui.appendLog('info', 'Web Serial 可用：连接 STM32 虚拟串口，或打开演示模式离线查看');
   void refreshPorts();
 
   navigator.serial.addEventListener('connect', () => {

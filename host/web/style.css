@@ -400,6 +400,19 @@ kbd {
   font-weight: 600;
 }
 
+.dds-checklist {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.dds-checklist li::marker {
+  color: var(--accent);
+}
+
 .tuning-block > .command,
 .tuning-block > .button-row {
   align-self: flex-start;

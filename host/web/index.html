@@ -130,6 +130,76 @@
         </div>
       </section>
 
+      <section class="panel dds-panel">
+        <div class="panel-head">
+          <h2>DDS 单点测试</h2>
+          <span class="meta">K 命令保持 CH0；CH0 波形需示波器确认</span>
+        </div>
+
+        <div class="tuning-grid">
+          <div class="tuning-block">
+            <h3>设置 CH0</h3>
+            <div class="tuning-row">
+              <label class="field">
+                <span>频率 Hz</span>
+                <input
+                  id="dds-hold-freq"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="250000000"
+                  step="1"
+                  value="1000"
+                />
+              </label>
+              <label class="field">
+                <span>幅度 ASF</span>
+                <input
+                  id="dds-hold-asf"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  max="1023"
+                  step="1"
+                  value="1023"
+                />
+              </label>
+            </div>
+            <div class="button-row">
+              <button id="dds-hold-send" class="command" type="button" disabled>
+                <span>保持输出</span><kbd>K</kbd>
+              </button>
+              <button id="dds-hold-capture" class="command" type="button" disabled>
+                <span>K + 采波形</span><kbd>C</kbd>
+              </button>
+              <button id="dds-hold-off" class="command danger" type="button" disabled>
+                <span>关闭输出</span><kbd>K 0</kbd>
+              </button>
+            </div>
+            <p id="dds-hold-status" class="command-status" data-level="info">
+              等待连接
+            </p>
+          </div>
+
+          <div class="tuning-block">
+            <h3>示波器判据（CH0）</h3>
+            <p class="hint">
+              1 MΩ 输入、DC 耦合、20 MHz 带宽限制。1 kHz 约 0.1–0.2 Vpp
+              属正常：模块 C5 1 µF + R3 51 Ω 构成约 3.1 kHz 高通。
+            </p>
+            <ul class="dds-checklist">
+              <li>CH0 是干净 1 kHz 正弦，不是 50 Hz 或直流</li>
+              <li>改频率后 CH0 跟着变，10 kHz 幅度应大于 1 kHz</li>
+              <li>80 MHz 分量远小于 1 kHz；否则先查串行帧/IO_UPDATE</li>
+            </ul>
+            <p class="hint">
+              K 只保持输出，不重写 FR1/CSR；模块应在 XPulse 之前上电，
+              或先复位 XPulse 再测。
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section class="panel tuning-panel">
         <div class="panel-head">
           <h2>扫频与按键配置</h2>
@@ -146,19 +216,19 @@
             <div class="tuning-row">
               <label class="field">
                 <span>起始 Hz</span>
-                <input id="sweep-fmin" type="number" inputmode="numeric" min="100" max="100000" step="1" value="100" />
+                <input id="sweep-fmin" type="number" inputmode="numeric" min="2" max="1000000" step="1" value="2" />
               </label>
               <label class="field">
                 <span>终止 Hz</span>
-                <input id="sweep-fmax" type="number" inputmode="numeric" min="100" max="100000" step="1" value="100000" />
+                <input id="sweep-fmax" type="number" inputmode="numeric" min="2" max="1000000" step="1" value="1000000" />
               </label>
               <label class="field">
                 <span>点数</span>
-                <input id="sweep-points-config" type="number" inputmode="numeric" min="2" max="128" step="1" value="61" />
+                <input id="sweep-points-config" type="number" inputmode="numeric" min="2" max="128" step="1" value="101" />
               </label>
               <label class="field">
                 <span>稳定等待 ms</span>
-                <input id="sweep-settle" type="number" inputmode="numeric" min="1" max="200" step="1" value="10" />
+                <input id="sweep-settle" type="number" inputmode="numeric" min="5" max="200" step="1" value="10" />
               </label>
             </div>
             <p id="sweep-estimate" class="hint">—</p>
@@ -270,11 +340,11 @@
           <strong id="output-resistance">—</strong>
         </div>
         <div class="card accent">
-          <span class="card-label">扫频中频增益</span>
+          <span class="card-label">中频增益（1 kHz）</span>
           <strong id="sweep-mid-gain">—</strong>
         </div>
         <div class="card accent">
-          <span class="card-label">−3 dB 截止频率</span>
+          <span class="card-label">−3 dB 下限 / 上限</span>
           <strong id="sweep-cutoff">—</strong>
         </div>
         <div class="card accent">
