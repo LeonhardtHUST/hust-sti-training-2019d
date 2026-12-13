@@ -295,10 +295,10 @@ bool uart_stream_send_sweep_csv(const measurement_point_t *points, uint32_t coun
         n += put_u32_dec(&line[n], point->freq_hz);
         line[n] = ',';
         n++;
-        n += put_u32_dec(&line[n], (uint32_t)lroundf(point->input_vpp * 1000.0f));
+        n += put_signed_scaled(&line[n], point->input_vpp * 1000.0f, 1000U, 3U);
         line[n] = ',';
         n++;
-        n += put_u32_dec(&line[n], (uint32_t)lroundf(point->output_vpp * 1000.0f));
+        n += put_signed_scaled(&line[n], point->output_vpp * 1000.0f, 1000U, 3U);
         line[n] = ',';
         n++;
         n += put_signed_scaled(&line[n], point->gain_db, 100U, 2U);

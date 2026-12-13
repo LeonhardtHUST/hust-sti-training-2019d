@@ -10,6 +10,7 @@
 #define MEASUREMENT_H
 
 #include <stdbool.h>
+#include "acquisition.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -115,6 +116,10 @@ typedef struct {
 
 /** @brief 初始化测量模块（清空结果、回到 IDLE，恢复默认扫频参数）。 */
 void measurement_init(void);
+
+/** KEY1 组合采集复用 RIN 直通帧，回调仅在本次测量内同步执行一次。 */
+typedef void (*measurement_frame_fn)(const acq_frame_t *frame);
+bool measurement_start_capture(measurement_frame_fn on_frame);
 
 /**
  * @brief 设置下一次扫频使用的参数。

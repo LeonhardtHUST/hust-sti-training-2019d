@@ -53,6 +53,7 @@ static float    s_vout_loaded;
 static float    s_rin;
 static float    s_rout;
 static bool     s_continuous;
+static measurement_frame_fn s_capture_frame;
 
 static bool deadline_expired(uint32_t now_ms)
 {
@@ -98,6 +99,7 @@ static bool resistance_pair_valid(float open_vpp, float loaded_vpp)
 
 static void fail(measurement_error_t error)
 {
+    s_capture_frame = NULL;
     s_error = error;
     s_state = MEASUREMENT_ERROR;
     /* 持续扫频遇到错误时停止循环，避免在错误状态下无限重试。 */
@@ -130,6 +132,7 @@ static void finish_sweep(void)
 
 void measurement_init(void)
 {
+    s_capture_frame = NULL;
     s_state = MEASUREMENT_IDLE;
     s_mode = MEASUREMENT_MODE_SWEEP;
     s_error = MEASUREMENT_ERROR_NONE;
@@ -177,6 +180,16 @@ static bool start_mode(measurement_mode_t mode, bool continuous);
 bool measurement_start(void)
 {
     return measurement_start_mode(MEASUREMENT_MODE_SWEEP);
+}
+
+bool measurement_start_capture(measurement_frame_fn on_frame)
+{
+    if (!on_frame || !measurement_start_mode(MEASUREMENT_MODE_RIN)) {
+        return false;
+    }
+    s_rout = 0.0f;
+    s_capture_frame = on_frame;
+    return true;
 }
 
 bool measurement_start_loop(void)
@@ -227,6 +240,7 @@ static bool start_mode(measurement_mode_t mode, bool continuous)
     /* 清掉可能尚未取走的单次采集帧，保证测量从干净状态开始。 */
     acq_reset();
 
+    s_capture_frame = NULL;
     s_continuous = continuous && (mode == MEASUREMENT_MODE_SWEEP);
     s_error = MEASUREMENT_ERROR_NONE;
     s_mode = mode;
@@ -268,6 +282,7 @@ static bool start_mode(measurement_mode_t mode, bool continuous)
 
 void measurement_abort(void)
 {
+    s_capture_frame = NULL;
     s_continuous = false;
     if (dds_is_ready()) {
         (void)dds_set_enabled_amplitude(0u);
@@ -361,6 +376,11 @@ void measurement_poll(void)
                 break;
             }
 
+            /* 即使贴轨也保留原始帧，便于定位 ADC 与前端异常。 */
+            if (s_capture_frame != NULL) {
+                s_capture_frame(&frame);
+                s_capture_frame = NULL;
+            }
             float codes1, codes2, phase;
             if (!tone_fit(frame.ch1, frame.ch2, frame.count, dds_programmed_hz(),
                           (float)SAMPLE_TIMER_HZ / (float)s_ticks, &codes1, &codes2, &phase)) {

@@ -24,7 +24,10 @@ bool tone_fit(const uint16_t *ch1, const uint16_t *ch2, uint32_t count,
   float sum_c = 0.0f, sum_s = 0.0f, cc = 0.0f, ss = 0.0f, cs = 0.0f;
   float sum_x = 0.0f, xc = 0.0f, xs = 0.0f;
   float sum_y = 0.0f, yc = 0.0f, ys = 0.0f;
+  uint32_t rails1 = 0u, rails2 = 0u;
   for (uint32_t i = 0; i < count; ++i) {
+    rails1 += ch1[i] == 0u || ch1[i] >= 4095u;
+    rails2 += ch2[i] == 0u || ch2[i] >= 4095u;
     /* 先移除粗略偏置，减小大直流、小信号时的累加误差。 */
     const float x = (float)ch1[i] - ch1[0];
     const float y = (float)ch2[i] - ch2[0];
@@ -42,6 +45,11 @@ bool tone_fit(const uint16_t *ch1, const uint16_t *ch2, uint32_t count,
     const float next_c = c * dc - s * ds;
     s = s * dc + c * ds;
     c = next_c;
+  }
+
+  /* 长时间贴轨时，少数非零样本的投影会产生虚假的基波与电阻。 */
+  if (rails1 >= count - count / 10u || rails2 >= count - count / 10u) {
+    return false;
   }
 
   /* 消去直流项，两路共用同一组正规方程，允许窗口包含非整数周期。 */

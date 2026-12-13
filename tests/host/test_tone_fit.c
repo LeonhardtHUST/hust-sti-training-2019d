@@ -32,6 +32,15 @@ int main(void)
   assert(!tone_fit(x, y, N, 10, 0, &vx, &vy, &p));
   assert(!tone_fit(x, y, N, 400000, 400000, &vx, &vy, &p));
   assert(!tone_fit(x, y, N, 200000, 400000, &vx, &vy, &p));
+  /* 模拟上电瞬态后长期贴零，不能把尖峰的投影当成正弦。 */
+  for (unsigned i = 0; i < N; ++i) {
+    x[i] = i < 7 ? (uint16_t)(700 - 100 * i) : 0;
+    y[i] = 2048;
+  }
+  assert(!tone_fit(x, y, N, 1000, 400000, &vx, &vy, &p));
+  for (unsigned i = 0; i < N; ++i) x[i] = 4095;
+  assert(!tone_fit(y, x, N, 1000, 400000, &vx, &vy, &p));
+  for (unsigned i = 0; i < N; ++i) x[i] = 2048;
   assert(tone_fit(x, y, N, 1000, 400000, &vx, &vy, &p));
   assert(vx == 0 && vy == 0 && p == 0);
   assert(sample_period_ticks(2) == 42500);

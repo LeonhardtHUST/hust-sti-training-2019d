@@ -228,7 +228,9 @@ typedef enum {
   APP_DIAG_IDLE = 0,
   APP_DIAG_RIN,
   APP_DIAG_ROUT,
-  APP_DIAG_SWEEP
+  APP_DIAG_SWEEP,
+  APP_KEY_RIN,
+  APP_KEY_ROUT
 } app_diag_step_t;
 
 static app_diag_step_t app_diag_step;
@@ -239,6 +241,14 @@ static bool app_diag_baseline_valid;
 static fault_diag_point_t app_diag_points[MEASUREMENT_MAX_POINTS];
 
 static void app_send_status(void);
+
+static void app_show_capture(const acq_frame_t *frame)
+{
+  sa_result_t result;
+  sa_channels_analyse(frame, &result);
+  ui_show_result(&result);
+  (void)uart_stream_send_frame(frame);
+}
 
 static uint32_t app_freq_hz_u32(float hz)
 {
@@ -337,6 +347,26 @@ static bool app_diag_handle_report(void)
 {
   if (app_diag_step == APP_DIAG_IDLE) {
     return false;
+  }
+
+  if (app_diag_step == APP_KEY_RIN || app_diag_step == APP_KEY_ROUT) {
+    app_send_status();
+    measurement_ack();
+    if (app_diag_step == APP_KEY_RIN) {
+      app_diag_step = APP_KEY_ROUT;
+      if (!measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
+        app_diag_cancel();
+        host_link_send_error("ROUT");
+      }
+    } else {
+      char line[48];
+      (void)snprintf(line, sizeof(line), "Ri %lu Ro %lu Ohm",
+                     (unsigned long)app_resistance_ohm_u32(measurement_input_resistance_ohm()),
+                     (unsigned long)app_resistance_ohm_u32(measurement_output_resistance_ohm()));
+      ui_show_text(line);
+      app_diag_step = APP_DIAG_IDLE;
+    }
+    return true;
   }
 
   measurement_ack();
@@ -540,7 +570,11 @@ int main(void)
       } else if ((int32_t)(now_ms - click_suppress_until_ms) < 0) {
         /* 双击退出后的余波：本次短按忽略。 */
       } else if (measurement_state() == MEASUREMENT_IDLE) {
-        if (acq_start() == ACQ_ERROR) {
+        if (dds_board_is_ready()) {
+          if (measurement_start_capture(app_show_capture)) {
+            app_diag_step = APP_KEY_RIN;
+          }
+        } else if (acq_start() == ACQ_ERROR) {
           acq_reset();
           ui_show_text("采集错误");
         }
@@ -753,7 +787,7 @@ int main(void)
       host_link_send_error("ARG");
       break;
     case VERSION:
-      host_link_send_version("2019d/1");
+      host_link_send_version("2019d/2");
       break;
     case UNKNOWN:
       host_link_send_error("CMD");
@@ -805,6 +839,7 @@ int main(void)
         measurement_ack();
       }
     } else if (ui_state == MEASUREMENT_ERROR) {
+      const bool key_error = app_diag_step == APP_KEY_RIN || app_diag_step == APP_KEY_ROUT;
       const bool diag_error = (app_diag_step != APP_DIAG_IDLE);
       if (diag_error) {
         app_diag_cancel();
@@ -822,20 +857,17 @@ int main(void)
       }
       measurement_ack();
       if (diag_error) {
-        ui_show_text("诊断中止");
+        ui_show_text(key_error ? "采集错误" : "诊断中止");
       }
     } else {
       if (ui_state == MEASUREMENT_IDLE) {
         last_reported_state = MEASUREMENT_IDLE;
         if (acq_is_done()) {
           acq_frame_t frame;
-          sa_result_t result;
           if (acq_get_frame(&frame) == ACQ_OK) {
             /* 先算、再显示、最后把整帧文本交给 USB CDC：显示层只读结果，不改单位也不改数据。
              * 各环节都只做一次、不重试、不阻塞等待；上位机没连或显示慢都不影响下一次按键采集。 */
-            sa_channels_analyse(&frame, &result);
-            ui_show_result(&result);
-            (void)uart_stream_send_frame(&frame);
+            app_show_capture(&frame);
           }
         }
       }

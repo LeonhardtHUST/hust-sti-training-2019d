@@ -441,8 +441,33 @@ static void test_resistance_abort_resets_board(void)
     expect_true("abort returns IDLE", measurement_state() == MEASUREMENT_IDLE);
 }
 
+static unsigned capture_count;
+static void capture_frame(const acq_frame_t *frame)
+{
+    expect_true("direct frame before loading", frame->count == 800u && !s_fe_series && !s_be_load);
+    capture_count++;
+}
+
+static void test_combined_capture(void)
+{
+    reset_fixture();
+    expect_true("combined capture starts", measurement_start_capture(capture_frame));
+    expect_true("combined RIN report", poll_until_report(100u));
+    measurement_ack();
+    expect_true("combined ROUT starts", measurement_start_mode(MEASUREMENT_MODE_ROUT));
+    expect_true("combined ROUT report", poll_until_report(100u));
+    expect_true("one waveform plus both results", capture_count == 1u &&
+                measurement_input_resistance_ohm() > 0 && measurement_output_resistance_ohm() > 0);
+    measurement_ack();
+    expect_true("repeat capture", measurement_start_capture(capture_frame));
+    measurement_abort();
+    expect_true("independent RIN", measurement_start_mode(MEASUREMENT_MODE_RIN));
+    expect_true("no callback after abort", poll_until_report(100u) && capture_count == 1u);
+}
+
 int main(void)
 {
+    test_combined_capture();
     test_full_sweep();
     test_abort();
     test_dds_not_ready();

@@ -37,6 +37,12 @@ ch1,ch2
 ...
 ```
 
+上位机“单次采集”在 `K 1000 1023` 后等待 10 ms，再发 `C`。收齐波形后发 `R`，
+等到 RIN 的 REPORT 后发 `O`。任一步失败即停止，保留已收数据。裸 `C` 仍可独立采波形。
+DDS 就绪时，板载 KEY1 短按复用 Ri 的直通帧，再测 Ro，分别上报两次 REPORT。
+固件 2019d/2 对任一路至少 90% 样本为 0 或 4095 的单音帧返回 SIGNAL，避免将尖峰拟合为有效正弦。
+原始波形仍可导出。
+
 - 两个字段都是十进制整数，范围 `0..4095`。
 - 默认 800 行 = 一帧；每通道 800 点、400 kHz 触发、2.5 µs/点、覆盖 1 kHz 的 2 个周期。
 - 没有显式帧头/帧尾；上位机以“连续 800 个 2 字段采样行”为一帧。
@@ -53,7 +59,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 ...
 ```
 
-- 表头固定为 5 个字段。
+- 表头固定为 5 个字段。2019d/2 的两个 Vpp 字段保留三位小数（mV），旧固件按整数 mV 取整。
 - 数据行 5 个字段：频率 Hz、输入 Vpp mV、输出 Vpp mV、增益 dB、相位 deg（输出相对输入，−180° 至 +180°）。
 - 默认 101 个频点（2 Hz–1 MHz），上位机按实际行数解析；
   上位机可用 `W` 在运行期改成 2–128 点、2 Hz–1 MHz 内的任意对数扫频，
@@ -122,7 +128,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0
 @CLICK ms=320,thr=450,ok=1,n=2,first=0
 @FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
-@VERSION 2019d/1
+@VERSION 2019d/2
 ```
 
 - `@OK C`：单次采集已启动。
