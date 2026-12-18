@@ -68,28 +68,31 @@ PD0–PD7 在 XPulse 原理图中直接引到 P3，未与屏幕 FPC1、QSPI、US
 
 ### 输入电阻
 
-1. `FE_CTRL=1`、`BE_CTRL=0`，DDS 输出 1 kHz，测 CH1 的 `Vin_open`。
-2. `FE_CTRL=0`、`BE_CTRL=0`，测 CH1 的 `Vin_loaded`。
+1. `FE_CTRL=1`、`BE_CTRL=0`，DDS 输出 1 kHz，测 ADC CH1 的 `Vin_open`。
+2. `FE_CTRL=0`、`BE_CTRL=0`，测 ADC CH1 的 `Vin_loaded`。
 3. `Rin = 10k × Vin_loaded / (Vin_open − Vin_loaded)`。
 
 ### 输出电阻
 
-1. `FE_CTRL=1`、`BE_CTRL=0`，测 CH2 的 `Vout_open`。
-2. `FE_CTRL=1`、`BE_CTRL=1`，测 CH2 的 `Vout_loaded`。
+1. `FE_CTRL=1`、`BE_CTRL=0`，测 ADC CH2 的 `Vout_open`。
+2. `FE_CTRL=1`、`BE_CTRL=1`，测 ADC CH2 的 `Vout_loaded`。
 3. `Rout = 1k × (Vout_open − Vout_loaded) / Vout_loaded`。
 
 ### 增益 / 幅频
 
 - `FE_CTRL=1`、`BE_CTRL=0`。
-- CH1 为 DUT 输入，CH2 为 DUT 输出。
-- 前端 CH1 通道增益约 `42.67`，后端 CH2 通道增益约 `0.25`。
+- AD9959 CH0（或 CH1）接前端 RF1，提供扫频激励。
+- 两路 ADC 另接模拟回线：前端调理输出 → XPulse P2-7（PA0，采 DUT 输入），
+  后端调理输出 → XPulse P2-10（PA1，采 DUT 输出），三板与 XPulse 共地。
+  若使用 FPC1，同两路对应 FPC1-7、FPC1-8。XPulse P2-8 对应 PF2。
+- 前端 ADC CH1 通道增益约 `42.67`，后端 ADC CH2 通道增益约 `0.25`。
 - 真实 DUT 增益需加约 `+44.64 dB` 的通道校准，实际值以上板标定为准。
 
 ## 5. 网表默认值
 
 默认 DUT 跳线 `H1–H4=2`、`HC1–HC3=2`，DDS `0.2 Vpp`、1 kHz 时，ngspice 结果：
 
-| 状态 | DUT 输入 Vpp | DUT 输出 Vpp | ADC1 Vpp | ADC2 Vpp |
+| 状态 | DUT 输入 Vpp | DUT 输出 Vpp | ADC CH1 Vpp | ADC CH2 Vpp |
 | --- | --- | --- | --- | --- |
 | FE 旁路、BE 空载 | 5.127 mV | 804.7 mV | 218.7 mV | 201.2 mV |
 | FE 串 10k、BE 空载 | 0.877 mV | 137.7 mV | 37.4 mV | 34.4 mV |
@@ -100,8 +103,8 @@ PD0–PD7 在 XPulse 原理图中直接引到 P3，未与屏幕 FPC1、QSPI、US
 - `Rin ≈ 2.06 kΩ`
 - `Rout ≈ 2.82 kΩ`
 - DUT 增益 ≈ `43.9 dB`
-- CH1 通道增益 ≈ `42.67`
-- CH2 通道增益 ≈ `0.25`
+- ADC CH1 通道增益 ≈ `42.67`
+- ADC CH2 通道增益 ≈ `0.25`
 - 通道校准 ≈ `+44.64 dB`
 
 这些值用于 L5 实测对照，不是实际板卡的最终标定值。

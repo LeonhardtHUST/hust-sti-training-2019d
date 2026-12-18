@@ -139,12 +139,12 @@
       <section class="panel dds-panel">
         <div class="panel-head">
           <h2>DDS 单点测试</h2>
-          <span class="meta">K 命令保持 CH0；CH0 波形需示波器确认</span>
+          <span class="meta">K 命令保持 AD9959 CH0/CH1；AD9959 CH0 波形需示波器确认</span>
         </div>
 
         <div class="tuning-grid">
           <div class="tuning-block">
-            <h3>设置 CH0</h3>
+            <h3>设置 AD9959 CH0/CH1</h3>
             <div class="tuning-row">
               <label class="field">
                 <span>频率 Hz</span>
@@ -188,14 +188,14 @@
           </div>
 
           <div class="tuning-block">
-            <h3>示波器判据（CH0）</h3>
+            <h3>示波器判据（AD9959 CH0）</h3>
             <p class="hint">
               1 MΩ 输入、DC 耦合、20 MHz 带宽限制。1 kHz 约 0.1–0.2 Vpp
               属正常：模块 C5 1 µF + R3 51 Ω 构成约 3.1 kHz 高通。
             </p>
             <ul class="dds-checklist">
-              <li>CH0 是干净 1 kHz 正弦，不是 50 Hz 或直流</li>
-              <li>改频率后 CH0 跟着变，10 kHz 幅度应大于 1 kHz</li>
+              <li>AD9959 CH0 是干净 1 kHz 正弦，不是 50 Hz 或直流</li>
+              <li>改频率后 AD9959 CH0 跟着变，10 kHz 幅度应大于 1 kHz</li>
               <li>80 MHz 分量远小于 1 kHz；否则先查串行帧/IO_UPDATE</li>
             </ul>
             <p class="hint">
@@ -320,19 +320,19 @@
 
       <section class="cards">
         <div class="card">
-          <span class="card-label">CH1 峰峰值</span>
+          <span class="card-label">ADC CH1 峰峰值</span>
           <strong id="ch1-vpp">—</strong>
         </div>
         <div class="card">
-          <span class="card-label">CH1 直流偏置</span>
+          <span class="card-label">ADC CH1 直流偏置</span>
           <strong id="ch1-dc">—</strong>
         </div>
         <div class="card">
-          <span class="card-label">CH2 峰峰值</span>
+          <span class="card-label">ADC CH2 峰峰值</span>
           <strong id="ch2-vpp">—</strong>
         </div>
         <div class="card">
-          <span class="card-label">CH2 直流偏置</span>
+          <span class="card-label">ADC CH2 直流偏置</span>
           <strong id="ch2-dc">—</strong>
         </div>
         <div class="card">

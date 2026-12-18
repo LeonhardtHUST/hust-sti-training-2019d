@@ -116,8 +116,8 @@ function panel(
 export function waveformSvg(frame: WaveformAnalysis, zoomStart = false): string {
   const times = frame.ch1Volts.map((_, i) => i * SAMPLE_MS);
   const series = [
-    { name: 'CH1', color: blue, values: frame.ch1Volts.map((v) => v * 1000) },
-    { name: 'CH2', color: teal, values: frame.ch2Volts.map((v) => v * 1000) },
+    { name: 'ADC CH1', color: blue, values: frame.ch1Volts.map((v) => v * 1000) },
+    { name: 'ADC CH2', color: teal, values: frame.ch2Volts.map((v) => v * 1000) },
   ];
   const full = panel(70, 432, '时域波形 · 电压 / mV', times, series, false);
   if (!zoomStart || times.length <= 32) return svg('双通道时域波形', 510, full);

@@ -82,7 +82,7 @@ const ERROR_HINTS: Readonly<Record<string, string>> = {
 
 const analysisConfig: AnalysisConfig = { ...DEFAULT_ANALYSIS_CONFIG };
 
-/** AD9959 当前配置的 CH0 上限：25 MHz × 20 / 2。 */
+/** AD9959 当前配置的输出频率上限：25 MHz × 20 / 2。 */
 const DDS_MAX_FREQ_HZ = 250_000_000;
 const DDS_MAX_ASF = 1023;
 
@@ -1342,19 +1342,19 @@ function readDdsHoldInputs(): { freqHz: number; asf: number } | null {
 }
 
 /**
- * DDS 单点测试：K 保持 CH0，可选再发 C 采 CH1/CH2 波形。
+ * DDS 单点测试：K 保持 AD9959 CH0/CH1，可选再发 C 采 ADC CH1/ADC CH2 波形。
  *
- * CH0 没有接到 ADC，所以固件/上位机只能确认 K 被接受并采到
- * CH1/CH2；CH0 的 1 kHz、幅度和 80 MHz 分量仍需示波器人工确认。
+ * AD9959 CH0 没有接到 ADC，所以固件/上位机只能确认 K 被接受并采到
+ * ADC CH1/ADC CH2；AD9959 CH0 的 1 kHz、幅度和 80 MHz 分量仍需示波器人工确认。
  */
 async function handleDdsHold(mode: 'send' | 'capture' | 'off'): Promise<void> {
   if (mode === 'off') {
     const ok = await sendCommand('K 1000 0');
     if (ok) {
-      ui.setDdsHoldStatus('CH0 已关闭（K 1000 0）', 'ok');
-      ui.appendLog('ok', 'DDS CH0 已关闭；后续 S/L/R/O/F 也会覆盖输出');
+      ui.setDdsHoldStatus('AD9959 CH0/CH1 已关闭（K 1000 0）', 'ok');
+      ui.appendLog('ok', 'AD9959 CH0/CH1 已关闭；后续 S/L/R/O/F 也会覆盖输出');
     } else {
-      ui.setDdsHoldStatus('关闭 CH0 失败，查看上方命令状态', 'error');
+      ui.setDdsHoldStatus('关闭 AD9959 CH0/CH1 失败，查看上方命令状态', 'error');
     }
     return;
   }
@@ -1375,22 +1375,22 @@ async function handleDdsHold(mode: 'send' | 'capture' | 'off'): Promise<void> {
   }
 
   ui.setDdsHoldStatus(
-    `CH0 保持 ${inputs.freqHz} Hz / ASF ${inputs.asf}；请用示波器确认 CH0`,
+    `AD9959 CH0/CH1 保持 ${inputs.freqHz} Hz / ASF ${inputs.asf}；请用示波器确认 AD9959 CH0`,
     'ok',
   );
   ui.appendLog(
     'info',
-    `DDS CH0 保持 ${inputs.freqHz} Hz / ASF ${inputs.asf}：1 kHz 约 0.1–0.2 Vpp，10 kHz 应明显更大`,
+    `AD9959 CH0/CH1 保持 ${inputs.freqHz} Hz / ASF ${inputs.asf}：1 kHz 约 0.1–0.2 Vpp，10 kHz 应明显更大`,
   );
 
   if (mode === 'capture') {
     const captured = await sendCommand('C');
     if (captured) {
       ui.setDdsHoldStatus(
-        `CH0 ${inputs.freqHz} Hz / ASF ${inputs.asf} 已保持；CH1/CH2 波形已采集`,
+        `AD9959 CH0/CH1 ${inputs.freqHz} Hz / ASF ${inputs.asf} 已保持；ADC CH1/ADC CH2 波形已采集`,
         'ok',
       );
-      ui.appendLog('info', '已采集 CH1/CH2 波形；CH0 本身仍需示波器确认');
+      ui.appendLog('info', '已采集 ADC CH1/ADC CH2 波形；AD9959 CH0 本身仍需示波器确认');
     }
   }
 }

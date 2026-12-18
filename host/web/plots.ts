@@ -108,7 +108,7 @@ export class WaveformPlot {
             value === null ? '—' : `${value.toFixed(4)} ms`,
         },
         {
-          label: 'CH1',
+          label: 'ADC CH1',
           stroke: CH1_COLOR,
           width: 1.6,
           points: { show: false },
@@ -116,7 +116,7 @@ export class WaveformPlot {
             value === null ? '—' : `${value.toFixed(1)} mV`,
         },
         {
-          label: 'CH2',
+          label: 'ADC CH2',
           stroke: CH2_COLOR,
           width: 1.6,
           points: { show: false },

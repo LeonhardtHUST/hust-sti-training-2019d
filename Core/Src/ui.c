@@ -684,10 +684,12 @@ void ui_show_result(const sa_result_t *result)
     s_sweep_progress_ready = false;
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
 
-    ui_show_mv(UI_VALUE_Y0, "CH1 VPP:", result->channel[0].vpp);
-    ui_show_mv((uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY), "CH2 VPP:", result->channel[1].vpp);
-    ui_show_mv((uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)), "CH1  DC:", result->channel[0].dc_offset);
-    ui_show_mv((uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)), "CH2  DC:", result->channel[1].dc_offset);
+    /* USER CODE BEGIN AdcChannelLabels */
+    ui_show_mv(UI_VALUE_Y0, "ADC CH1 VPP:", result->channel[0].vpp);
+    ui_show_mv((uint16_t)(UI_VALUE_Y0 + UI_VALUE_DY), "ADC CH2 VPP:", result->channel[1].vpp);
+    ui_show_mv((uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)), "ADC CH1  DC:", result->channel[0].dc_offset);
+    ui_show_mv((uint16_t)(UI_VALUE_Y0 + (3U * UI_VALUE_DY)), "ADC CH2  DC:", result->channel[1].dc_offset);
+    /* USER CODE END AdcChannelLabels */
     ui_show_phase((uint16_t)(UI_VALUE_Y0 + (4U * UI_VALUE_DY)), result->phase_deg);
     ui_show_gain((uint16_t)(UI_VALUE_Y0 + (5U * UI_VALUE_DY)),
                  result->channel[0].vpp, result->channel[1].vpp);

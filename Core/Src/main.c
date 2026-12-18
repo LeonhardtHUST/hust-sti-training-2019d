@@ -166,7 +166,7 @@ static const app_error_text_t *app_measurement_error_text(measurement_error_t er
                                      "重新上电重试", "降低下限频率",
                                      "检查 DDS 输出"},
       [MEASUREMENT_ERROR_SIGNAL] = {"SIGNAL", "无输入信号",
-                                    "检查 CH1/CH2 接线", "检查 DDS 输出",
+                                    "检查 ADC PA0/PA1", "检查 DDS 输出",
                                     "输入太小", "检查前端/后端开关",
                                     "检查衰减器"},
       [MEASUREMENT_ERROR_RANGE] = {"RANGE", "扫频范围非法",

@@ -145,6 +145,8 @@ CubeMX 里配置，再重新生成**，不要直接在代码里写 `GPIO_PIN_x`�
 | --- | --- | --- | --- |
 | 1 | `GND` | — | LCD / 外部模块地 |
 | 2 | `3V3` | — | 仅裸 3.3 V 模块 |
+| 7 | `EXT_ADC_CH1` | PA0 | 前端调理输出（测 DUT 输入） |
+| 10 | `EXT_ADC_CH2` | PA1 | 后端调理输出（测 DUT 输出） |
 | 13 | `EXT_SPI1_MISO` | PA6 | LCD `BL` |
 | 14 | `EXT_SPI1_SCK` | PA5 | LCD `RES` |
 | 16 | `EXT_SPI1_MOSI` | PA7 | LCD `CS` |

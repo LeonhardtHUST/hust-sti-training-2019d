@@ -56,7 +56,7 @@ function waveformSection(snapshot: SessionSnapshot, files: Record<string, string
   const onset = clipped ? [
     '### 起始采样点',
     '',
-    '| 时间 / µs | CH1 原始码 | CH2 原始码 | CH1 / mV | CH2 / mV |',
+    '| 时间 / µs | ADC CH1 原始码 | ADC CH2 原始码 | ADC CH1 / mV | ADC CH2 / mV |',
     '| ---: | ---: | ---: | ---: | ---: |',
     ...samples.slice(0, 10).map((sample, i) =>
       `| ${number(i * SAMPLE_MS * 1000)} | ${sample.ch1} | ${sample.ch2} | ${number(frame.ch1Volts[i]! * 1000)} | ${number(frame.ch2Volts[i]! * 1000)} |`),
@@ -67,8 +67,8 @@ function waveformSection(snapshot: SessionSnapshot, files: Record<string, string
 
 | 通道 | 峰峰值 / mV | 直流 / mV |
 | --- | ---: | ---: |
-| CH1 | ${number(frame.ch1Vpp * 1000)} | ${number(frame.ch1Dc * 1000)} |
-| CH2 | ${number(frame.ch2Vpp * 1000)} | ${number(frame.ch2Dc * 1000)} |
+| ADC CH1 | ${number(frame.ch1Vpp * 1000)} | ${number(frame.ch1Dc * 1000)} |
+| ADC CH2 | ${number(frame.ch2Vpp * 1000)} | ${number(frame.ch2Dc * 1000)} |
 
 单次帧按标称 400 kS/s 绘制。电压按 ADC 码 ÷ ${config.fullScale} × ${config.vref} V × ${config.frontendScale} 换算。任一通道触及或超出 ADC 码范围边界的点有 ${rails} 个。${rails ? '请检查削顶、接线或空帧。' : ''}
 
