@@ -422,6 +422,30 @@ static void test_resistance_invalid(void)
     measurement_ack();
 }
 
+static void test_diagnostic_rout_unavailable(void)
+{
+    reset_fixture();
+    expect_true("previous ROUT starts", measurement_start_mode(MEASUREMENT_MODE_ROUT));
+    expect_true("previous ROUT is valid", poll_until_report(100u));
+    measurement_ack();
+    expect_true("diagnostic RIN starts", measurement_start_mode(MEASUREMENT_MODE_RIN));
+    expect_true("diagnostic RIN reports", poll_until_report(100u));
+    measurement_ack();
+
+    s_rout_loaded_vpp = s_rout_open_vpp;
+    expect_true("diagnostic ROUT starts", measurement_start_diagnostic_rout());
+    expect_true("unavailable diagnostic ROUT reports", poll_until_report(100u));
+    expect_true("prior ROUT cleared", measurement_output_resistance_ohm() == 0.0f);
+    expect_true("current RIN kept", measurement_input_resistance_ohm() > 0.0f);
+    expect_true("BE released", !board_control_be_load());
+    measurement_ack();
+    expect_true("diagnostic sweep can start", measurement_start());
+    measurement_abort();
+    expect_true("standalone ROUT starts", measurement_start_mode(MEASUREMENT_MODE_ROUT));
+    expect_true("standalone ROUT still rejects invalid pair", poll_until_error(100u));
+    measurement_ack();
+}
+
 static void test_resistance_abort_resets_board(void)
 {
     reset_fixture();
@@ -477,6 +501,7 @@ int main(void)
     test_output_resistance();
     test_resistance_results_are_independent();
     test_resistance_invalid();
+    test_diagnostic_rout_unavailable();
     test_resistance_abort_resets_board();
 
     if (s_failures != 0) {

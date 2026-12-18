@@ -2,8 +2,8 @@
  * @file    test_fault_diag.c
  * @brief   fault_diag.c 的主机回归（L2）。
  *
- * 特征向量来自 docs/DUT-ANALYSIS.md 的 ngspice 标称网表（Vcc=12 V、
- * β=200）。测试只编译纯 C 模块，不需要 HAL 或开发板：
+ * 电阻样本来自 docs/simulation/resistor-matrix.md，电容样本见 docs/DUT-ANALYSIS.md。
+ * 测试只编译纯 C 模块，不需要 HAL 或开发板：
  *   gcc -std=c11 -Wall -Wextra -Werror -I app/inc \
  *       tests/host/test_fault_diag.c app/src/fault_diag.c app/src/sweep_math.c -lm
  */
@@ -68,25 +68,10 @@ static void expect_case(const char *label, fault_code_t expected, float rin,
 
 static void test_templates(void)
 {
-    /* ngspice 标称网表：NORMAL / R1..R4 / C1..C3。 */
-    expect_case("normal", FAULT_NONE, 2161.0f, 1927.0f, 43.84f, 9.30f, 0.31f,
+    expect_case("normal", FAULT_NONE, 2064.1f, 2817.8f, 43.9f, 9.30f, 0.31f,
                 0.0f);
-    expect_case("r1 open", FAULT_R1_OPEN, 15000.0f, 2000.0f, -51.88f, 58.69f,
-                -24.07f, 0.0f);
-    expect_case("r1 short", FAULT_R1_SHORT, 15.9f, 4.4f, -125.71f, 39.09f,
-                -21.37f, 0.0f);
-    expect_case("r2 open", FAULT_R2O_R4S, 30.8f, 25.9f, 16.60f, 18.27f,
-                -0.31f, 0.0f);
-    expect_case("r2 short", FAULT_R2_SHORT, 15.9f, 2000.0f, -155.92f, 118.69f,
-                -48.51f, 0.0f);
-    expect_case("r3 open", FAULT_R3_OPEN, 138.0f, 66.0f, -16.97f, 0.00f,
-                3.47f, 200.0f);
-    expect_case("r3 short", FAULT_R3_SHORT, 2244.0f, 0.0f, -141.80f, 9.62f,
-                -0.04f, 0.0f);
-    expect_case("r4 open", FAULT_R4_OPEN, 11121.0f, 2000.0f, -51.09f, 58.69f,
-                -24.07f, 0.0f);
-    expect_case("r4 short", FAULT_R2O_R4S, 25.1f, 15.9f, 16.51f, 18.34f,
-                -0.31f, 0.0f);
+    expect_case("normal low B", FAULT_NONE, 827.4f, 5464.0f, 42.6f, 9.30f, 0.31f,
+                0.0f);
     expect_case("c1 open", FAULT_C1_OPEN, 1.5e11f, 1918.0f, -77.92f, 56.95f,
                 -23.0f, 0.0f);
     expect_case("c2 open", FAULT_C2_OPEN, 10533.0f, 1999.0f, 5.86f, 0.00f,
@@ -97,6 +82,51 @@ static void test_templates(void)
                 -0.04f, 0.0f);
     expect_case("c3 x2", FAULT_C3_DOUBLE, 2161.0f, 1927.0f, 43.82f, 9.29f,
                 1.18f, 87887.0f);
+}
+
+static void test_three_board_resistors(void)
+{
+    /* 1 kHz 数值来自三板仿真。零输出进入扫频后为 -120 dB，Rout 缺失用 0。 */
+    const struct {
+        float rin, rout, gain;
+        fault_code_t code;
+    } cases[] = {
+        {15001.6f, 0.0f, -120.0f, FAULT_R1_OPEN},
+        {16.0f, 0.0f, -109.8f, FAULT_R1S_R2S},
+        {122.7f, 1070.2f, -0.2f, FAULT_R2O_R4S},
+        {122.7f, 0.0f, 4.3f, FAULT_R2O_R4S},
+        {16.0f, 0.0f, -120.0f, FAULT_R1S_R2S},
+        {191.0f, 0.0f, -35.2f, FAULT_R3_OPEN},
+        {2175.9f, 0.0f, -120.0f, FAULT_R3_SHORT},
+        {865.2f, 0.0f, -120.0f, FAULT_R3_SHORT},
+        {2932.9f, 0.0f, -120.0f, FAULT_R3_SHORT},
+        {11122.0f, 0.0f, -120.0f, FAULT_R4_OPEN},
+        {104.4f, 0.0f, -120.0f, FAULT_R2O_R4S},
+        {140.5f, 0.0f, -35.0f, FAULT_UNKNOWN},
+        {16.0f, 10.0f, 43.9f, FAULT_UNKNOWN},
+        {0.0f, 1070.2f, -120.0f, FAULT_UNKNOWN},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const fault_diag_point_t points[] = {
+            {100u, -30.0f}, {1000u, cases[i].gain}, {50000u, -90.0f}
+        };
+        const fault_diag_input_t input = {cases[i].rin, cases[i].rout, points, 3u};
+        fault_diag_result_t result = {0};
+        const bool ambiguous = cases[i].code == FAULT_R1S_R2S ||
+                               cases[i].code == FAULT_R2O_R4S;
+        if (!fault_diag_run(&input, NULL, &result) || result.code != cases[i].code ||
+            ((result.flags & FAULT_FLAG_AMBIGUOUS) != 0u) != ambiguous ||
+            ((result.features.valid_mask & FAULT_VALID_ROUT) != 0u) != (cases[i].rout > 0.0f)) {
+            printf("FAIL three-board sample %zu: %s flags=%u\n", i,
+                   fault_diag_code(result.code), (unsigned)result.flags);
+            ++s_failures;
+        }
+    }
+    if (strcmp(fault_diag_code(FAULT_R1S_R2S), "R1S_R2S") != 0 ||
+        strcmp(fault_diag_label_zh(FAULT_R1S_R2S), "R1 短路/R2 短路") != 0) {
+        puts("FAIL shared short code/label");
+        ++s_failures;
+    }
 }
 
 static void test_c1_double_unobservable(void)
@@ -207,6 +237,7 @@ static void test_reject(void)
 int main(void)
 {
     test_templates();
+    test_three_board_resistors();
     test_c1_double_unobservable();
     test_extract();
     test_baseline_c3();

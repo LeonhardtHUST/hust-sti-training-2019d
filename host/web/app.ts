@@ -362,7 +362,9 @@ function showFaultResult(
   ui.setFaultResult({
     state,
     codeText: `${faultLabelZh(code)}（${code}）`,
-    confidenceText: `置信度 ${confidence}% · 次优 ${faultLabelZh(runnerUp)} ${runnerUpConfidence}%`,
+    confidenceText: runnerUpConfidence > 0
+      ? `置信度 ${confidence}% · 次优 ${faultLabelZh(runnerUp)} ${runnerUpConfidence}%`
+      : `置信度 ${confidence}%`,
     advice: faultAdviceZh(code),
     metrics,
     source,
@@ -442,7 +444,7 @@ function runLocalFaultDiagnosis(quiet = false): FaultResult | null {
       '主机',
     );
     if (lastRinOhm <= 0 || lastRoutOhm <= 0) {
-      ui.setFaultStatus('RIN/ROUT 未测，结论只基于扫频曲线', 'warn');
+      ui.setFaultStatus(lastRinOhm <= 0 ? '缺少有效 RIN，无法确认故障' : 'ROUT 无有效结果，依据 RIN 和扫频复核', 'warn');
     }
   }
   return result;

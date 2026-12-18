@@ -2,17 +2,8 @@
  * @file    fault_diag.c
  * @brief   故障范式动态分析：特征提取 + 模板评分 + 歧义合并。
  *
- * 设计要点：
- *   1. 只用可观测的端口量：1 kHz 的 Rin/Rout，以及 100 Hz-100 kHz 的
- *      幅频曲线。模板来自 docs/DUT-ANALYSIS.md 的直流/小信号推导和
- *      ngspice 标称网表（Vcc=12 V、β=200）。
- *   2. 每个模板给出 6 个区间（Rin、Rout、中频增益、低频滚降、高频跌落、
- *      高端截止）。命中得分，越界按距离扣分，缺失特征不计权重。
- *   3. R2 开路与 R4 短路在现有端口上几乎完全同构（都进入饱和，Rin/Rout
- *      只差几欧），算法返回合并码 R2O_R4S，不硬猜。
- *   4. C1 容量翻倍只把 8 Hz 的低频极点移到 4 Hz，100 Hz 以上不可观测；
- *      算法不把它映射到别的故障，NORMAL 结果带
- *      FAULT_FLAG_C1_DOUBLE_UNOBSERVABLE 提示。
+ * 电阻判定使用 docs/simulation/resistor-matrix.md 的三板端口模型。
+ * 正常态和电容故障继续按扫频形状评分。
  */
 
 #include <float.h>
@@ -40,44 +31,32 @@ typedef struct {
     float fh_lo, fh_hi;
 } fault_template_t;
 
-/*
- * 模板区间按标称网表的 ngspice 结果留出电阻 5%、β=60..300、Vcc 波动和
- * 通道校准误差的余量。区间刻意不追求“越窄越好”：窄区间会在实板上
- * 把正常件判成故障，宽区间则交给置信度和歧义合并处理。
- */
+/* 三板正常工作点随 β 改变，放大状态共享 Rin/Rout 的容许范围。 */
 static const fault_template_t s_templates[] = {
-    {FAULT_NONE,      1400.0f, 4000.0f, 1400.0f, 2800.0f,  35.0f,  52.0f,  5.0f, 13.0f, -0.2f, 0.8f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R1_OPEN,  12000.0f,19000.0f, 1400.0f, 2800.0f, -70.0f, -25.0f, 20.0f, 90.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R1_SHORT,     0.0f,   80.0f,    0.0f,   25.0f,-240.0f, -70.0f,-20.0f, 20.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R2_OPEN,     10.0f,   70.0f,    5.0f,   60.0f,   8.0f,  24.0f,  5.0f, 30.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R2_SHORT,     0.0f,   80.0f, 1400.0f, 2800.0f,-280.0f, -90.0f,-20.0f, 20.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R3_OPEN,     40.0f,  500.0f,   20.0f,  500.0f, -70.0f,  -5.0f,-10.0f, 30.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R3_SHORT,  1400.0f, 4000.0f,    0.0f,   20.0f,-240.0f, -80.0f,-20.0f, 20.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R4_OPEN,   8000.0f,13000.0f, 1400.0f, 2800.0f, -70.0f, -25.0f, 20.0f, 90.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_R4_SHORT,     5.0f,   70.0f,    5.0f,   60.0f,   8.0f,  24.0f,  5.0f, 30.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
+    {FAULT_NONE,       750.0f, 3300.0f, 1700.0f, 6100.0f,  35.0f,  52.0f,  5.0f, 13.0f, -0.2f, 0.8f, FD_NA_LOW, FD_NA_HIGH},
     {FAULT_C1_OPEN,  45000.0f,  1.0e15f, 1400.0f, 2800.0f,-200.0f, -30.0f, 10.0f, 90.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
     {FAULT_C2_OPEN,   5000.0f,16000.0f, 1400.0f, 2800.0f,   2.0f,   9.0f, -1.0f,  2.0f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_C2_DOUBLE, 1200.0f, 3500.0f, 1400.0f, 2800.0f,  35.0f,  52.0f,  2.0f,  6.5f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_C3_OPEN,   1400.0f, 4000.0f, 1400.0f, 2800.0f,  35.0f,  52.0f,  5.0f, 13.0f, -0.6f, 0.05f, FD_NA_LOW, FD_NA_HIGH},
-    {FAULT_C3_DOUBLE, 1400.0f, 4000.0f, 1400.0f, 2800.0f,  35.0f,  52.0f,  5.0f, 13.0f,  0.8f, 3.0f, 50000.0f, 100000.0f},
+    {FAULT_C2_DOUBLE,  750.0f, 3300.0f, 1700.0f, 6100.0f,  35.0f,  52.0f,  2.0f,  6.5f, -5.0f, 5.0f, FD_NA_LOW, FD_NA_HIGH},
+    {FAULT_C3_OPEN,    750.0f, 3300.0f, 1700.0f, 6100.0f,  35.0f,  52.0f,  5.0f, 13.0f, -0.6f, 0.05f, FD_NA_LOW, FD_NA_HIGH},
+    {FAULT_C3_DOUBLE,  750.0f, 3300.0f, 1700.0f, 6100.0f,  35.0f,  52.0f,  5.0f, 13.0f,  0.8f, 3.0f, 50000.0f, 100000.0f},
 };
 
 static const char *const s_codes[] = {
     "NONE", "R1_OPEN", "R1_SHORT", "R2_OPEN", "R2_SHORT", "R3_OPEN",
     "R3_SHORT", "R4_OPEN", "R4_SHORT", "C1_OPEN", "C2_OPEN", "C2_DOUBLE",
-    "C3_OPEN", "C3_DOUBLE", "R2O_R4S", "UNKNOWN",
+    "C3_OPEN", "C3_DOUBLE", "R2O_R4S", "UNKNOWN", "R1S_R2S",
 };
 
 static const char *const s_labels[] = {
     "NO FAULT", "R1 OPEN", "R1 SHORT", "R2 OPEN", "R2 SHORT", "R3 OPEN",
     "R3 SHORT", "R4 OPEN", "R4 SHORT", "C1 OPEN", "C2 OPEN", "C2 X2",
-    "C3 OPEN", "C3 X2", "R2OPEN/R4SHORT", "UNCERTAIN",
+    "C3 OPEN", "C3 X2", "R2OPEN/R4SHORT", "UNCERTAIN", "R1SHORT/R2SHORT",
 };
 
 static const char *const s_labels_zh[] = {
     "未检出故障", "R1 开路", "R1 短路", "R2 开路", "R2 短路", "R3 开路",
     "R3 短路", "R4 开路", "R4 短路", "C1 开路", "C2 开路", "C2 容量翻倍",
-    "C3 开路", "C3 容量翻倍", "R2 开路/R4 短路", "证据不足",
+    "C3 开路", "C3 容量翻倍", "R2 开路/R4 短路", "证据不足", "R1 短路/R2 短路",
 };
 
 static bool finite_positive(float value)
@@ -249,6 +228,35 @@ static bool same_pair(fault_code_t a, fault_code_t b,
     return ((a == x) && (b == y)) || ((a == y) && (b == x));
 }
 
+/* Rin 取三板仿真样本外的余量，短路时另计 C1 容差。弱输出的
+ * Rout、滚降和截止频率容易由噪声决定，故只用 Rin 和 1 kHz 增益。
+ * 这些窗口和置信度是待实板校准的工程值。 */
+static fault_code_t resistor_fault(float rin, float gain_db)
+{
+    if (rin >= 90.0f && rin <= 140.0f && gain_db <= 8.0f) {
+        return FAULT_R2O_R4S;
+    }
+    if (gain_db > -10.0f) {
+        return FAULT_UNKNOWN;
+    }
+    if (rin >= 12.0f && rin <= 22.0f) {
+        return FAULT_R1S_R2S;
+    }
+    if (rin >= 165.0f && rin <= 220.0f) {
+        return FAULT_R3_OPEN;
+    }
+    if (rin >= 750.0f && rin <= 3300.0f) {
+        return FAULT_R3_SHORT;
+    }
+    if (rin >= 9900.0f && rin <= 12300.0f) {
+        return FAULT_R4_OPEN;
+    }
+    if (rin >= 13500.0f && rin <= 16500.0f) {
+        return FAULT_R1_OPEN;
+    }
+    return FAULT_UNKNOWN;
+}
+
 bool fault_diag_classify(const fault_diag_features_t *features,
                          const fault_diag_features_t *baseline,
                          fault_diag_result_t *result)
@@ -257,6 +265,28 @@ bool fault_diag_classify(const fault_diag_features_t *features,
         ((features->valid_mask & (FAULT_VALID_RIN | FAULT_VALID_ROUT |
                                   FAULT_VALID_GAIN)) == 0u)) {
         return false;
+    }
+
+    *result = (fault_diag_result_t){
+        .features = *features,
+        .code = FAULT_UNKNOWN,
+        .runner_up = FAULT_UNKNOWN
+    };
+    const uint32_t required = FAULT_VALID_RIN | FAULT_VALID_GAIN;
+    if ((features->valid_mask & required) != required ||
+        !finite_positive(features->rin_ohm) || !isfinite(features->gain_mid_db)) {
+        return true;
+    }
+    if (features->rin_ohm < 500.0f ||
+        (features->gain_mid_db <= -10.0f && features->rin_ohm < 45000.0f)) {
+        result->code = resistor_fault(features->rin_ohm, features->gain_mid_db);
+        if (result->code == FAULT_R1S_R2S || result->code == FAULT_R2O_R4S) {
+            result->flags = FAULT_FLAG_AMBIGUOUS;
+            result->confidence = 65u;
+        } else if (result->code != FAULT_UNKNOWN) {
+            result->confidence = 80u;
+        }
+        return true;
     }
 
     fault_code_t best_code = FAULT_UNKNOWN;
@@ -279,8 +309,6 @@ bool fault_diag_classify(const fault_diag_features_t *features,
         }
     }
 
-    result->features = *features;
-    result->flags = 0u;
     result->code = best_code;
     result->confidence = (best < 0.0f) ? 0u : (uint8_t)(best + 0.5f);
     result->runner_up = second_code;
@@ -295,22 +323,6 @@ bool fault_diag_classify(const fault_diag_features_t *features,
     if (best < 45.0f) {
         result->code = FAULT_UNKNOWN;
         result->confidence = (best < 0.0f) ? 0u : (uint8_t)(best + 0.5f);
-        return true;
-    }
-
-    /*
-     * R2 开路与 R4 短路：两者都让 9013 进入饱和，端口上 Rin≈25..31 Ω、
-     * Rout≈16..26 Ω、增益≈16 dB，模板几乎重合。分差小于 12 个百分点时
-     * 返回合并码，避免随机站队。
-     */
-    if (same_pair(best_code, second_code, FAULT_R2_OPEN, FAULT_R4_SHORT) &&
-        ((best - second) < 12.0f)) {
-        result->code = FAULT_R2O_R4S;
-        result->confidence = (uint8_t)(best + 0.5f);
-        result->runner_up = (best_code == FAULT_R2_OPEN) ? FAULT_R4_SHORT
-                                                         : FAULT_R2_OPEN;
-        result->runner_up_confidence = (uint8_t)(second + 0.5f);
-        result->flags |= FAULT_FLAG_AMBIGUOUS;
         return true;
     }
 

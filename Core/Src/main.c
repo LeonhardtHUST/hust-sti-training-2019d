@@ -373,7 +373,7 @@ static bool app_diag_handle_report(void)
 
   if (app_diag_step == APP_DIAG_RIN) {
     app_diag_step = APP_DIAG_ROUT;
-    if (!measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
+    if (!measurement_start_diagnostic_rout()) {
       app_diag_cancel();
       host_link_send_error("ROUT");
     }

@@ -815,9 +815,14 @@ void ui_show_fault(const ui_fault_view_t *view)
               (unsigned)view->alt_confidence);
 
     lcd_set_font(&s_lcd, FONT_UI_MONO, WHITE, BLACK);
+    /* USER CODE BEGIN DiagnosticRoutDisplay */
+    char rout[12] = "--";
+    if (view->rout_ohm != 0U) {
+        (void)snprintf(rout, sizeof(rout), "%lu", (unsigned long)view->rout_ohm);
+    }
     lcd_print(&s_lcd, UI_VALUE_X, (uint16_t)(UI_VALUE_Y0 + (2U * UI_VALUE_DY)),
-              "RIN %5lu  ROUT %5lu", (unsigned long)view->rin_ohm,
-              (unsigned long)view->rout_ohm);
+              "RIN %5lu  ROUT %5s", (unsigned long)view->rin_ohm, rout);
+    /* USER CODE END DiagnosticRoutDisplay */
 
     char gain[20];
     char shape[20];

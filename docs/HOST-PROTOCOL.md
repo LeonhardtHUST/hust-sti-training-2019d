@@ -127,7 +127,7 @@ freq_hz,input_vpp_mv,output_vpp_mv,gain_db,phase_deg
 @STATUS state=RUN,mode=SWEEP,points=12,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=NONE,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=1
 @STATUS state=ERROR,mode=SWEEP,points=61,target=61,cutoff_hz=0,rin_ohm=0,rout_ohm=0,err=SIGNAL,fmin=100,fmax=100000,cfgpts=61,settle=10,dbl=450,test=0,loop=0
 @CLICK ms=320,thr=450,ok=1,n=2,first=0
-@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
+@FAULT code=R1S_R2S,conf=65,alt=UNKNOWN,altconf=0,flags=2,rin=16,rout=0,mid=-12000,shape=0,hf=0,fl=0,fh=0
 @VERSION 2019d/3
 ```
 
@@ -246,7 +246,7 @@ F
 
 | 字段 | 含义 |
 | --- | --- |
-| `code` | 故障码：`NONE`、`R1_OPEN`、`R1_SHORT`、…、`C3_DOUBLE`、`R2O_R4S`、`UNKNOWN` |
+| `code` | 故障码：`NONE`、`R1_OPEN`、`R1_SHORT`、…、`C3_DOUBLE`、`R2O_R4S`、`R1S_R2S`、`UNKNOWN` |
 | `conf` | 主候选置信度 0–100 |
 | `alt` | 次优候选故障码 |
 | `altconf` | 次优候选置信度 0–100 |
@@ -260,9 +260,10 @@ F
 示例：
 
 ```text
-@FAULT code=R1_OPEN,conf=92,alt=R4_OPEN,altconf=89,flags=0,rin=15000,rout=2000,mid=-5188,shape=5869,hf=-2407,fl=0,fh=0
+@FAULT code=R1S_R2S,conf=65,alt=UNKNOWN,altconf=0,flags=2,rin=16,rout=0,mid=-12000,shape=0,hf=0,fl=0,fh=0
 ```
 
+- `R1S_R2S` 表示 R1 或 R2 短路。自动诊断中 ROUT 两次幅值不能构成有效电阻时继续扫频，结果带 `rout=0`。
 - `R2O_R4S` 表示 R2 开路与 R4 短路在当前端口上不可区分；上位机显示为合并项。
 - `flags & 1` 时正常结果会附带“C1 翻倍在 100 Hz 以上不可观测”的提示。
 - 老固件不认识 `F`，返回 `@ERR CMD`；上位机会退回用当前扫频数据在本机诊断。

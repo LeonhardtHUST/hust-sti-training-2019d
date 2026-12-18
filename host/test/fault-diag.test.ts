@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  FAULT_CODES,
+  FAULT_FLAG_AMBIGUOUS,
   FAULT_FLAG_C1_DOUBLE_UNOBSERVABLE,
+  FAULT_VALID_ROUT,
+  FAULT_VALID_RIN,
   classifyFault,
   diagnoseFault,
   extractFaultFeatures,
@@ -38,16 +42,35 @@ function codeOf(value: FaultFeatures, baseline: FaultFeatures | null = null): st
   return classifyFault(value, baseline)?.code ?? 'NULL';
 }
 
-test('故障模板：ngspice 标称网表 14 个故障态', () => {
-  assert.equal(codeOf(features(2161, 1927, 43.84, 9.3, 0.31, 0)), 'NONE');
-  assert.equal(codeOf(features(15000, 2000, -51.88, 58.69, -24.07, 0)), 'R1_OPEN');
-  assert.equal(codeOf(features(15.9, 4.4, -125.71, 39.09, -21.37, 0)), 'R1_SHORT');
-  assert.equal(codeOf(features(30.8, 25.9, 16.6, 18.27, -0.31, 0)), 'R2O_R4S');
-  assert.equal(codeOf(features(15.9, 2000, -155.92, 118.69, -48.51, 0)), 'R2_SHORT');
-  assert.equal(codeOf(features(138, 66, -16.97, 0, 3.47, 200)), 'R3_OPEN');
-  assert.equal(codeOf(features(2244, 0, -141.8, 9.62, -0.04, 0)), 'R3_SHORT');
-  assert.equal(codeOf(features(11121, 2000, -51.09, 58.69, -24.07, 0)), 'R4_OPEN');
-  assert.equal(codeOf(features(25.1, 15.9, 16.51, 18.34, -0.31, 0)), 'R2O_R4S');
+test('三板矩阵覆盖八种单电阻故障，Rout 缺失时保留候选组', () => {
+  for (const [rin, rout, gain, code] of [
+    [15001.6, 0, -120, 'R1_OPEN'],
+    [16, 0, -109.8, 'R1S_R2S'],
+    [122.7, 1070.2, -0.2, 'R2O_R4S'],
+    [16, 0, -120, 'R1S_R2S'],
+    [191, 0, -35.2, 'R3_OPEN'],
+    [2175.9, 0, -120, 'R3_SHORT'],
+    [11122, 0, -120, 'R4_OPEN'],
+    [104.4, 0, -120, 'R2O_R4S'],
+  ] as const) {
+    const sample = features(rin, rout, gain, 0, 0, 0);
+    if (!rout) sample.validMask &= ~FAULT_VALID_ROUT;
+    const result = classifyFault(sample);
+    assert.equal(result?.code, code);
+    assert.ok(result);
+    assert.equal(Boolean(result.flags & FAULT_FLAG_AMBIGUOUS), code === 'R1S_R2S' || code === 'R2O_R4S');
+  }
+});
+
+test('电阻证据不足时保留未知，避免以噪声形状猜测故障', () => {
+  assert.equal(codeOf(features(60, 0, -120, 0, 0, 0)), 'UNKNOWN');
+  const missing = features(0, 1500, -120, 0, 0, 0);
+  missing.validMask &= ~FAULT_VALID_RIN;
+  assert.equal(codeOf(missing), 'UNKNOWN');
+});
+
+test('正常与电容故障的频响判定', () => {
+  assert.equal(codeOf(features(2064.1, 2817.8, 43.9, 9.3, 0.31, 0)), 'NONE');
   assert.equal(codeOf(features(1.5e11, 1918, -77.92, 56.95, -23, 0)), 'C1_OPEN');
   assert.equal(codeOf(features(10533, 1999, 5.86, 0, 0.37, 0)), 'C2_OPEN');
   assert.equal(codeOf(features(2106, 1924, 43.84, 4.72, 0.33, 0)), 'C2_DOUBLE');
@@ -100,24 +123,7 @@ test('extractFaultFeatures 与固件特征一致', () => {
 });
 
 test('中文标签与建议覆盖所有故障码', () => {
-  for (const code of [
-    'NONE',
-    'R1_OPEN',
-    'R1_SHORT',
-    'R2_OPEN',
-    'R2_SHORT',
-    'R3_OPEN',
-    'R3_SHORT',
-    'R4_OPEN',
-    'R4_SHORT',
-    'C1_OPEN',
-    'C2_OPEN',
-    'C2_DOUBLE',
-    'C3_OPEN',
-    'C3_DOUBLE',
-    'R2O_R4S',
-    'UNKNOWN',
-  ] as const) {
+  for (const code of FAULT_CODES) {
     assert.ok(faultLabelZh(code).length > 0, code);
     assert.ok(faultAdviceZh(code).length > 0, code);
   }

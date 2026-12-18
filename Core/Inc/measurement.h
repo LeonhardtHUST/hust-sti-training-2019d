@@ -158,6 +158,11 @@ bool measurement_start_loop(void);
  */
 bool measurement_start_mode(measurement_mode_t mode);
 
+/* USER CODE BEGIN DiagnosticRout */
+/** @brief F 命令的 ROUT 步骤允许无有效负载幅值对，返回 REPORT 与 0 Ω 占位。 */
+bool measurement_start_diagnostic_rout(void);
+/* USER CODE END DiagnosticRout */
+
 /** @brief 当前是否处于持续扫频模式。 */
 bool measurement_continuous(void);
 

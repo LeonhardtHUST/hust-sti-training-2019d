@@ -4,8 +4,8 @@
  * 与固件 app/src/fault_diag.c 使用同一套特征、模板区间和歧义合并规则：
  *   - 输入：1 kHz 的 Rin / Rout，以及 覆盖 1 kHz 的扫频曲线；
  *   - 特征：中频增益、低频滚降、3 kHz→50 kHz 高频跌落、低/高端 -3 dB；
- *   - 模板：R1–R4 开路/短路、C1/C2/C3 开路、C2/C3 翻倍；
- *   - R2 开路与 R4 短路在现有端口上不可区分，返回 R2O_R4S；
+ *   - 电阻故障按三板 Rin 与 1 kHz 增益判定，电容故障按频响模板评分；
+ *   - 返回 R1S_R2S 或 R2O_R4S 时，需补测直流偏置才能确认候选元件；
  *   - C1 翻倍在 100 Hz 以上不可观测，正常结果带 c1DoubleUnobservable。
  *
  * 纯计算，不依赖 DOM / Node / Web Serial，浏览器与 node:test 共用。
@@ -31,6 +31,7 @@ export const FAULT_CODES = [
   'C3_DOUBLE',
   'R2O_R4S',
   'UNKNOWN',
+  'R1S_R2S',
 ] as const;
 
 export type FaultCode = (typeof FAULT_CODES)[number];
@@ -101,20 +102,12 @@ const W_FH = 1;
 
 /** 与 app/src/fault_diag.c 的 s_templates 一一对应，改一处必须同步另一处。 */
 const TEMPLATES: readonly FaultTemplate[] = [
-  { code: 'NONE', rin: [1400, 4000], rout: [1400, 2800], gain: [35, 52], low: [5, 13], hf: [-0.2, 0.8], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R1_OPEN', rin: [12000, 19000], rout: [1400, 2800], gain: [-70, -25], low: [20, 90], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R1_SHORT', rin: [0, 80], rout: [0, 25], gain: [-240, -70], low: [-20, 20], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R2_OPEN', rin: [10, 70], rout: [5, 60], gain: [8, 24], low: [5, 30], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R2_SHORT', rin: [0, 80], rout: [1400, 2800], gain: [-280, -90], low: [-20, 20], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R3_OPEN', rin: [40, 500], rout: [20, 500], gain: [-70, -5], low: [-10, 30], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R3_SHORT', rin: [1400, 4000], rout: [0, 20], gain: [-240, -80], low: [-20, 20], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R4_OPEN', rin: [8000, 13000], rout: [1400, 2800], gain: [-70, -25], low: [20, 90], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'R4_SHORT', rin: [5, 70], rout: [5, 60], gain: [8, 24], low: [5, 30], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
+  { code: 'NONE', rin: [750, 3300], rout: [1700, 6100], gain: [35, 52], low: [5, 13], hf: [-0.2, 0.8], fh: [NA_LOW, NA_HIGH] },
   { code: 'C1_OPEN', rin: [45000, 1e15], rout: [1400, 2800], gain: [-200, -30], low: [10, 90], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
   { code: 'C2_OPEN', rin: [5000, 16000], rout: [1400, 2800], gain: [2, 9], low: [-1, 2], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'C2_DOUBLE', rin: [1200, 3500], rout: [1400, 2800], gain: [35, 52], low: [2, 6.5], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
-  { code: 'C3_OPEN', rin: [1400, 4000], rout: [1400, 2800], gain: [35, 52], low: [5, 13], hf: [-0.6, 0.05], fh: [NA_LOW, NA_HIGH] },
-  { code: 'C3_DOUBLE', rin: [1400, 4000], rout: [1400, 2800], gain: [35, 52], low: [5, 13], hf: [0.8, 3], fh: [50000, 100000] },
+  { code: 'C2_DOUBLE', rin: [750, 3300], rout: [1700, 6100], gain: [35, 52], low: [2, 6.5], hf: [-5, 5], fh: [NA_LOW, NA_HIGH] },
+  { code: 'C3_OPEN', rin: [750, 3300], rout: [1700, 6100], gain: [35, 52], low: [5, 13], hf: [-0.6, 0.05], fh: [NA_LOW, NA_HIGH] },
+  { code: 'C3_DOUBLE', rin: [750, 3300], rout: [1700, 6100], gain: [35, 52], low: [5, 13], hf: [0.8, 3], fh: [50000, 100000] },
 ];
 
 const LABELS_ZH: Readonly<Record<FaultCode, string>> = {
@@ -133,6 +126,7 @@ const LABELS_ZH: Readonly<Record<FaultCode, string>> = {
   C3_OPEN: 'C3 开路',
   C3_DOUBLE: 'C3 容量翻倍',
   R2O_R4S: 'R2 开路 / R4 短路（不可区分）',
+  R1S_R2S: 'R1 短路 / R2 短路',
   UNKNOWN: '证据不足',
 };
 
@@ -169,10 +163,12 @@ export function faultAdviceZh(code: FaultCode): string {
     case 'C3_DOUBLE':
       return 'C3 实测容量约为标称两倍，上限频率约减半；检查是否误装 940 pF 或并联了电容。';
     case 'R2O_R4S':
-      return 'R2 开路与 R4 短路都会让 9013 饱和，现有端口无法唯一区分；请先查 R2/H2，再查 R4/H4。';
+      return '测 9013 发射极直流电压。约 4.1 V 指向 R2 开路，接近 0 V 指向 R4 短路。';
+    case 'R1S_R2S':
+      return '测 9013 基极直流电压。接近 12 V 指向 R1 短路，接近 0 V 指向 R2 短路。';
     case 'UNKNOWN':
     default:
-      return '测量数据不足或偏离所有模板；请确认 Rin/Rout/扫频都完成，并检查接线与通道校准。';
+      return '测量数据不足或偏离判定范围。请核对 Rin、1 kHz 增益及接线。';
   }
 }
 
@@ -321,6 +317,34 @@ export function classifyFault(
     return null;
   }
 
+  const required = FAULT_VALID_RIN | FAULT_VALID_GAIN;
+  const rin = features.rinOhm;
+  const gain = features.gainMidDb;
+  const haveRequired = (features.validMask & required) === required
+    && finitePositive(rin) && Number.isFinite(gain);
+  if (!haveRequired || rin < 500 || (gain <= -10 && rin < 45000)) {
+    let code: FaultCode = 'UNKNOWN';
+    if (haveRequired) {
+      if (rin >= 90 && rin <= 140 && gain <= 8) code = 'R2O_R4S';
+      else if (gain <= -10) {
+        if (rin >= 12 && rin <= 22) code = 'R1S_R2S';
+        else if (rin >= 165 && rin <= 220) code = 'R3_OPEN';
+        else if (rin >= 750 && rin <= 3300) code = 'R3_SHORT';
+        else if (rin >= 9900 && rin <= 12300) code = 'R4_OPEN';
+        else if (rin >= 13500 && rin <= 16500) code = 'R1_OPEN';
+      }
+    }
+    const ambiguous = code === 'R1S_R2S' || code === 'R2O_R4S';
+    return {
+      code,
+      confidence: code === 'UNKNOWN' ? 0 : ambiguous ? 65 : 80,
+      runnerUp: 'UNKNOWN',
+      runnerUpConfidence: 0,
+      flags: ambiguous ? FAULT_FLAG_AMBIGUOUS : 0,
+      features,
+    };
+  }
+
   let bestCode: FaultCode = 'UNKNOWN';
   let secondCode: FaultCode = 'UNKNOWN';
   let best = -1;
@@ -350,15 +374,6 @@ export function classifyFault(
   if (best < 45) {
     result.code = 'UNKNOWN';
     result.confidence = best < 0 ? 0 : Math.round(best);
-    return result;
-  }
-
-  if (samePair(bestCode, secondCode, 'R2_OPEN', 'R4_SHORT') && best - second < 12) {
-    result.code = 'R2O_R4S';
-    result.confidence = Math.round(best);
-    result.runnerUp = bestCode === 'R2_OPEN' ? 'R4_SHORT' : 'R2_OPEN';
-    result.runnerUpConfidence = Math.round(second);
-    result.flags |= FAULT_FLAG_AMBIGUOUS;
     return result;
   }
 

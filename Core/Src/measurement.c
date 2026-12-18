@@ -52,6 +52,9 @@ static float    s_vout_open;
 static float    s_vout_loaded;
 static float    s_rin;
 static float    s_rout;
+/* USER CODE BEGIN DiagnosticRoutState */
+static bool     s_rout_optional;
+/* USER CODE END DiagnosticRoutState */
 static bool     s_continuous;
 static measurement_frame_fn s_capture_frame;
 
@@ -192,6 +195,17 @@ bool measurement_start_capture(measurement_frame_fn on_frame)
     return true;
 }
 
+/* USER CODE BEGIN DiagnosticRoutStart */
+bool measurement_start_diagnostic_rout(void)
+{
+    if (!measurement_start_mode(MEASUREMENT_MODE_ROUT)) {
+        return false;
+    }
+    s_rout_optional = true;
+    return true;
+}
+/* USER CODE END DiagnosticRoutStart */
+
 bool measurement_start_loop(void)
 {
     return start_mode(MEASUREMENT_MODE_SWEEP, true);
@@ -243,6 +257,9 @@ static bool start_mode(measurement_mode_t mode, bool continuous)
     s_capture_frame = NULL;
     s_continuous = continuous && (mode == MEASUREMENT_MODE_SWEEP);
     s_error = MEASUREMENT_ERROR_NONE;
+    /* USER CODE BEGIN DiagnosticRoutReset */
+    s_rout_optional = false;
+    /* USER CODE END DiagnosticRoutReset */
     s_mode = mode;
     s_count = 0u;
     s_index = 0u;
@@ -450,17 +467,22 @@ void measurement_poll(void)
                     enter_state(MEASUREMENT_SETTLE, MEASUREMENT_SETTLE_MS);
                 } else {
                     s_vout_loaded = ch2_raw;
-                    if (!resistance_pair_valid(s_vout_open, s_vout_loaded)) {
+                    /* USER CODE BEGIN DiagnosticRoutPair */
+                    if (resistance_pair_valid(s_vout_open, s_vout_loaded)) {
+                        const float rout = MEASUREMENT_ROUT_LOAD_OHM *
+                                           (s_vout_open - s_vout_loaded) / s_vout_loaded;
+                        if (!isfinite(rout) || (rout <= 0.0f)) {
+                            fail(MEASUREMENT_ERROR_SIGNAL);
+                            break;
+                        }
+                        s_rout = rout;
+                    } else if (!s_rout_optional ||
+                               !isfinite(s_vout_open) || !isfinite(s_vout_loaded)) {
                         fail(MEASUREMENT_ERROR_SIGNAL);
                         break;
                     }
-                    const float rout = MEASUREMENT_ROUT_LOAD_OHM *
-                                       (s_vout_open - s_vout_loaded) / s_vout_loaded;
-                    if (!isfinite(rout) || (rout <= 0.0f)) {
-                        fail(MEASUREMENT_ERROR_SIGNAL);
-                        break;
-                    }
-                    s_rout = rout;
+                    /* 负载接入后幅度未下降或输出消失：诊断保留本轮的 0 占位。 */
+                    /* USER CODE END DiagnosticRoutPair */
                     board_control_set_be_load(false);
                     s_state = MEASUREMENT_REPORT;
                 }

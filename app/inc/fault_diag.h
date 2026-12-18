@@ -45,7 +45,8 @@ typedef enum {
     FAULT_C3_OPEN,       /*!< C3 开路 */
     FAULT_C3_DOUBLE,     /*!< C3 容量翻倍 */
     FAULT_R2O_R4S,       /*!< R2 开路或 R4 短路：当前端口无法区分 */
-    FAULT_UNKNOWN        /*!< 证据不足或不在模板内 */
+    FAULT_UNKNOWN,       /*!< 证据不足或不在模板内 */
+    FAULT_R1S_R2S        /*!< R1 或 R2 短路：交流端口证据相同 */
 } fault_code_t;
 
 /** @brief 特征有效位。 */
@@ -118,8 +119,7 @@ bool fault_diag_extract(const fault_diag_input_t *input,
  * @param[in]  baseline 正常态基线；可为 NULL
  * @param[out] result   结果
  * @retval false features 为空或没有有效特征
- * @note  result->features 由调用方先填好；本函数只写 code/confidence/
- *        runner_up/flags，不复制 features。
+ * @note  成功时将输入特征复制到 result->features。
  */
 bool fault_diag_classify(const fault_diag_features_t *features,
                          const fault_diag_features_t *baseline,

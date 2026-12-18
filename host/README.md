@@ -99,9 +99,9 @@ Web Serial 要求安全上下文，`http://127.0.0.1` 和 `http://localhost` 满
      诊断）。主机和固件使用同一套模板；面板底部给出“主机复核”结果。
    - “记录正常基线”保存当前正常态特征（仅本次页面会话），用于区分 C3 开路/
      C2 翻倍的弱变化。
-   - `R2 开路` 与 `R4 短路` 在现有端口上不可区分，显示为 `R2O_R4S`；C1 翻倍在
-     100 Hz 以上不可观测，正常结果会带提示。理论依据见
-     [docs/DUT-ANALYSIS.md](../docs/DUT-ANALYSIS.md)。
+   - 电阻故障用 Rin 和 1 kHz 增益复核，Rout 无效时显示为“—”。候选组
+     `R1S_R2S` 可测基极电压区分，`R2O_R4S` 可测发射极电压区分。
+     各状态的仿真参考值见[三板电阻故障判定矩阵](../docs/simulation/resistor-matrix.md)。
 10. “导出 / 导入”面板：
    - “会话 ZIP · 排障报告”在本地生成 `report.md`、`diagnosis-prompt.md`、`session.json`，
      以及已有波形、扫频数据的 CSV 和 SVG。交给 agent 时请从提示词开始。可解压后导入 JSON 回放。
