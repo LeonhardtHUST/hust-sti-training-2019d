@@ -1,0 +1,209 @@
+Three-board circuit tester - front end, 9013 DUT, back end
+* Self-contained ngspice input. Run: ngspice_con -n -b system_3board.cir
+* Coax links: front RF2 to DUT RF1; DUT RF2 to back RF1.
+* ADC1 = front RF3 (N14); ADC2 = back RF2 (NP7).
+* DUT probes: DK = base, DE = emitter, DC = collector, DUT_RFIN = RF1.
+* As fitted: front R6/R7 = 6.8k/1.2k; DUT R3 = 2k; DUT C3' = 1n.
+* Used amplifier channels are modeled; all unused channel signal pins are NC.
+* Connected links and ground returns are ideal. Amplifiers and PhotoMOS use
+* simplified models; MCU ADC loading, hardware leakage and wiring parasitics
+* are outside this model.
+*
+* Excitation: DDS_VPK is peak amplitude, not peak-to-peak.
+* Switches: FE_CTRL=0 inserts 10k, and BE_CTRL=0 disconnects the 1k load.
+* FE_CTRL and BE_CTRL are LED driver voltages. A typical model closes at
+* 3.3 V; hardware switching depends on the real device and drive current.
+* DUT jumpers: 0=removed, 1=pins 1-2, 2=pins 2-3 (normal).
+*
+.param POT_A=0.975 DDS_VPK=0.1 DDS_HZ=1000
+.param FE_POS_V=4.99 FE_NEG_V=-4.87 DUT_POS_V=12 BE_POS_V=5 BE_HI_V=12
+.param FE_CTRL=0 BE_CTRL=0 AQY_TRIP_MA=0.9
+.param H1_POS=2 H2_POS=2 H3_POS=2 H4_POS=2
+.param HC1_POS=2 HC2_POS=2 HC3_POS=2
+.csparam sim_hz={DDS_HZ}
+
+* -------- Front-end PCB --------
+* RF1.5=N7; RF2.5=N4; RF3.5=N14; all shell pins=FE_GND.
+* H1.1=FE_DGND H1.2=FE_H1_2 H1.3=FE_H1_3.
+* H2.1=FE_M5V H2.2=FE_5V H2.3=FE_GND.
+* P1 pins 1, 2, 3 are N7, N2, N1 respectively.
+XP1 N7 N2 N1 POT_10K
+XU1 N1 N2 N3 FE_M5V N4 N5 N6 FE_5V OPA1612
+R1F FE_GND N3 10k
+R2F N1 N4 10k
+R3F FE_H1_3 FE_U2_LED_A 1k
+R4F FE_GND N5 240
+R5F N5 N6 10k
+R6F FE_5V N8 6.8k
+R7F FE_GND N8 1.2k
+R8F N6 N10 10k
+R9F N10 N9 10k
+R10F N9 N14 22
+VFE_R11 FE_DGND FE_GND 0
+CF1 FE_GND FE_5V 100n
+CF2 FE_GND FE_M5V 100n
+CF3 FE_5V FE_GND 100n
+CF4 FE_GND N14 10n
+XU2F FE_U2_LED_A FE_H1_2 N4 N1 AQY221_PCB
+XU3F FE_U3_NC1 FE_U3_NC2 FE_U3_NC3 FE_GND N8 N10 N9 FE_5V OPA2350_B_NC
+
+* -------- 9013 DUT PCB --------
+* RF1.5=DUT_RFIN; RF1.1/2=DUT_RF1_SHELL12; RF1.3/4=DUT_GND.
+* RF2.5=DC; RF2.1-4=DUT_GND. CN1.1=DUT_12V CN1.2/3=DUT_GND.
+* Q1 package pins 1=B, 2=E, 3=C; SPICE Q order is C, B, E.
+Q1 DC DK DE SS9013
+R1D DUT_R1_END DUT_12V 43k
+R2D DUT_GND DUT_R2_END 15k
+R3D DUT_R3_END DUT_12V 2k
+R4D DUT_R4_END DE 1k
+C1D DUT_C1_END DUT_RFIN 10u
+C2D DE DUT_C2_END 47u
+C3D DUT_C3_END DC 470p
+C1DP DUT_C1P_END DUT_RFIN 22u
+C2DP DE DUT_C2P_END 100u
+C3DP DUT_C3P_END DC 1n
+XH1 DUT_12V DK DUT_R1_END JUMPER3 params: POS={H1_POS}
+XH2 DUT_GND DK DUT_R2_END JUMPER3 params: POS={H2_POS}
+XH3 DUT_12V DC DUT_R3_END JUMPER3 params: POS={H3_POS}
+XH4 DE DUT_GND DUT_R4_END JUMPER3 params: POS={H4_POS}
+XHC1 DUT_C1P_END DK DUT_C1_END JUMPER3 params: POS={HC1_POS}
+XHC2 DUT_C2P_END DUT_GND DUT_C2_END JUMPER3 params: POS={HC2_POS}
+XHC3 DUT_C3P_END DUT_GND DUT_C3_END JUMPER3 params: POS={HC3_POS}
+
+* -------- Back-end PCB --------
+* RF1.5=BE_IN; RF2.5=NP7; all shell pins=BE_GND.
+* H1.1=BE_DGND H1.2=BE_H1_2 H1.3=BE_H1_3.
+* H2.1=BE_GND H2.2=BE_5V H2.3=BE_12V.
+XU3P NP5 NP5 BE_IN BE_GND BE_U3_NC5 BE_U3_NC6 BE_U3_NC7 BE_12V OPA1688_A_NC
+R2P NP6 NP5 3k
+R3P NP6 BE_GND 1k
+XU2P BE_U2_NC1 BE_U2_NC2 BE_U2_NC3 BE_GND NP6 NP8 NP8 BE_5V OPA2350_B_NC
+R4P NP8 NP7 22
+C1P BE_GND NP7 10n
+XU1P BE_U1_LED_A BE_H1_2 NP2 BE_IN AQY221_PCB
+R1P BE_GND NP2 1k
+R5P BE_U1_LED_A BE_H1_3 1k
+VBE_R6 BE_GND BE_DGND 0
+C2P BE_GND BE_12V 100n
+C3P BE_5V BE_GND 100n
+
+* -------- External supplies, test drive, and coax links --------
+* Bench grounds are common. RF1 DUT shell pins 1/2 are separate in the PCB netlist.
+VFE_GND FE_GND 0 0
+VDUT_GND DUT_GND 0 0
+VBE_GND BE_GND 0 0
+VFE_POS FE_5V FE_GND {FE_POS_V}
+VFE_NEG FE_M5V FE_GND {FE_NEG_V}
+VDUT_POS DUT_12V DUT_GND {DUT_POS_V}
+VBE_POS BE_5V BE_GND {BE_POS_V}
+VBE_HI BE_12V BE_GND {BE_HI_V}
+Vdds N7 FE_GND DC 0 AC {DDS_VPK} SIN(0 {DDS_VPK} {DDS_HZ})
+VFE_DUT N4 DUT_RFIN 0
+VDUT_BE DC BE_IN 0
+* External relay control drives pin 3 and holds pin 2 low relative to pin 1.
+* Override FE_CTRL or BE_CTRL to match the bench control voltage.
+VFE_CTL FE_H1_3 FE_DGND {FE_CTRL}
+VFE_CTL_RET FE_H1_2 FE_DGND 0
+VBE_CTL BE_H1_3 BE_DGND {BE_CTRL}
+VBE_CTL_RET BE_H1_2 BE_DGND 0
+* High-impedance diagnostic only: excess above the nominal common-mode range.
+Bcm CM_EXCESS 0 V=max(0,max(V(BE_IN,BE_GND)-V(BE_12V,BE_GND)+2,-0.1-V(BE_IN,BE_GND)))
+
+.subckt OPA1612 OUTA INA_N INA_P VEE INB_P INB_N OUTB VCC
+* OPA1612 dual opamp macro: A0=120dB GBW=40MHz Iq=3.6mA/ch Vsat=0.2V
+Isup VCC VEE 7.2m
+Ga 0 xa INA_P INA_N 1
+Ra xa 0 1e6
+Ca xa 0 3.9789e-9
+Ea oa 0 xa 0 1
+Ba oac 0 V = (V(VCC)+V(VEE))/2 + ((V(VCC)-V(VEE))/2-0.2)*tanh(V(oa)/((V(VCC)-V(VEE))/2-0.2))
+Roa oac OUTA 0.5
+Gb 0 xb INB_P INB_N 1
+Rb xb 0 1e6
+Cb xb 0 3.9789e-9
+Eb ob 0 xb 0 1
+Bb obc 0 V = (V(VCC)+V(VEE))/2 + ((V(VCC)-V(VEE))/2-0.2)*tanh(V(ob)/((V(VCC)-V(VEE))/2-0.2))
+Rob obc OUTB 0.5
+.ends OPA1612
+
+.subckt OPA2350_B_NC NC1 NC2 NC3 VEE INB_P INB_N OUTB VCC
+* NC pins have no model connections. Isup is the nominal package current.
+Isup VCC VEE 10.4m
+Gb 0 xb INB_P INB_N 1
+Rb xb 0 1.26e6
+Cb xb 0 4.1883e-9
+Eb ob 0 xb 0 1
+Bb obc 0 V = (V(VCC)+V(VEE))/2 + ((V(VCC)-V(VEE))/2-0.05)*tanh(V(ob)/((V(VCC)-V(VEE))/2-0.05))
+Rob obc OUTB 0.5
+.ends OPA2350_B_NC
+
+.subckt OPA1688_A_NC OUTA INA_N INA_P VEE NC5 NC6 NC7 VCC
+* NC pins have no model connections. Isup is the nominal package current.
+Isup VCC VEE 3.8m
+Ga 0 xa INA_P INA_N 1
+Ra xa 0 5.01e5
+Ca xa 0 1.5915e-8
+Ea oa 0 xa 0 1
+Ba oac 0 V = (V(VCC)+V(VEE))/2 + ((V(VCC)-V(VEE))/2-0.1)*tanh(V(oa)/((V(VCC)-V(VEE))/2-0.1))
+Roa oac OUTA 0.5
+.ends OPA1688_A_NC
+
+.subckt POT_10K P1 W P3
+* potentiometer: POT_A = wiper position from pin1 to pin3 (0..1)
+Rp1 P1 W {max(min(POT_A,0.9999),0.0001)*10k}
+Rp2 W P3 {(1-max(min(POT_A,0.9999),0.0001))*10k}
+.ends POT_10K
+
+.MODEL SS9013 NPN
++ IS=34.068E-15     BF=200            VAF=67
++ IKF=1.1640        ISE=12.368E-15    NE=2
++ BR=15.173         VAR=40.840        IKR=.26135
++ ISC=1.9055E-15    NC=1.0660         RE=20.000E-3
++ RB=63.200         RC=.7426          CJE=35.300E-12
++ VJE=.808          MJE=.372          CJC=17.400E-12
++ VJC=.614          MJC=.388          TF=10.000E-9
++ XTF=10            VTF=10            ITF=1
++ TR=10.000E-9      EG=1.0999         XTB=1.4025
+
+
+.subckt JUMPER3 P1 P2 P3 params: POS=2
+* Milliohm contact and teraohm open circuit are numerical approximations.
+R12 P1 P2 {ternary_fcn(POS==1,1m,1e12)}
+R23 P2 P3 {ternary_fcn(POS==2,1m,1e12)}
+.ends JUMPER3
+
+.subckt AQY221_PCB A K CONTACT3 CONTACT4
+* LED-operated steady-state model for AQY221R4VW.
+* Set AQY_TRIP_MA for a drive-current corner. Ron=0.55 ohm, Coff=24 pF.
+Vled A LED_A 0
+Dled LED_A K AQY_LED_MODEL
+Bdrive CTRL 0 V=1000*i(Vled)
+Bcontact CONTACT3 CONTACT4 I=V(CONTACT3,CONTACT4)/ternary_fcn(V(CTRL)>{AQY_TRIP_MA},0.55,1e9)
+Coff CONTACT3 CONTACT4 24p
+.model AQY_LED_MODEL D(IS=1e-14 N=2 RS=15)
+.ends AQY221_PCB
+
+.control
+op
+echo Front-end DC values in volts
+print v(n1) v(n4) v(n6) v(n8) v(n14)
+echo DUT and back-end DC values in volts
+print v(dk) v(de) v(dc) v(np7) v(cm_excess)
+let fe_positive_ma = -1000*i(vfe_pos)
+let fe_negative_ma = 1000*i(vfe_neg)
+let dut_current_ma = -1000*i(vdut_pos)
+echo Supply current estimates in mA
+print fe_positive_ma fe_negative_ma dut_current_ma
+
+ac lin 1 $&sim_hz $&sim_hz
+let test_frequency_hz = real(frequency)
+let drive_vpp = 2*vm(n7)
+let dut_input_vpp = 2*vm(dut_rfin)
+let dut_output_vpp = 2*vm(dc)
+let adc1_vpp = 2*vm(n14)
+let adc2_vpp = 2*vm(np7)
+echo Small-signal AC results in Hz and Vpp
+print test_frequency_hz drive_vpp dut_input_vpp dut_output_vpp adc1_vpp adc2_vpp
+quit 0
+.endc
+.end
